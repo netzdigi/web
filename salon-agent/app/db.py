@@ -191,6 +191,9 @@ class Database:
         cols = {r[1] for r in self.conn.execute("PRAGMA table_info(customers)").fetchall()}
         if "offered" not in cols:
             self.conn.execute("ALTER TABLE customers ADD COLUMN offered TEXT NOT NULL DEFAULT '[]'")
+        bcols = {r[1] for r in self.conn.execute("PRAGMA table_info(bookings)").fetchall()}
+        if "staff" not in bcols:
+            self.conn.execute("ALTER TABLE bookings ADD COLUMN staff TEXT NOT NULL DEFAULT ''")
         ucols = {r[1] for r in self.conn.execute("PRAGMA table_info(users)").fetchall()}
         if "name" not in ucols:
             self.conn.execute("ALTER TABLE users ADD COLUMN name TEXT NOT NULL DEFAULT ''")
@@ -458,10 +461,10 @@ class Database:
 
     # --- Buchungen ---------------------------------------------------------
     def add_booking(self, salon_id: int, customer_id: int | None, service: str, start: datetime,
-                    end: datetime, event_id: str | None, source: str = "ai") -> int:
+                    end: datetime, event_id: str | None, source: str = "ai", staff: str = "") -> int:
         cur = self.execute(
-            "INSERT INTO bookings (salon_id, customer_id, service, start, end, event_id, source, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (salon_id, customer_id, service, iso(start), iso(end), event_id, source, iso(utcnow())),
+            "INSERT INTO bookings (salon_id, customer_id, service, start, end, event_id, source, staff, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (salon_id, customer_id, service, iso(start), iso(end), event_id, source, staff, iso(utcnow())),
         )
         return cur.lastrowid
 

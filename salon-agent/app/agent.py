@@ -41,8 +41,10 @@ TOOLS: list[dict] = [
                 "date_to": {"type": "string", "description": "Последен ден, формат YYYY-MM-DD"},
                 "time_of_day": {"type": "string", "enum": ["any", "morning", "afternoon", "evening"],
                                 "description": "morning <12:00, afternoon 12–17, evening след 17:00"},
+                "staff": {"type": "string",
+                          "description": "Име на служител, само ако клиентката иска конкретен човек. Иначе празно."},
             },
-            "required": ["service", "date_from", "date_to", "time_of_day"],
+            "required": ["service", "date_from", "date_to", "time_of_day", "staff"],
             "additionalProperties": False,
         },
         "strict": True,
@@ -58,12 +60,13 @@ TOOLS: list[dict] = [
             "properties": {
                 "service": {"type": "string"},
                 "start": {"type": "string", "description": "ISO време точно както е от find_free_slots"},
+                "staff": {"type": "string", "description": "Служителят от същия слот във find_free_slots (празно, ако няма)"},
                 "name": {"type": "string", "description": "Име на клиентката"},
                 "phone": {"type": "string", "description": "Телефон на клиентката"},
                 "email": {"type": "string",
                           "description": "Имейл за потвърждението. Празно само ако клиентката изрично не иска да даде имейл."},
             },
-            "required": ["service", "start", "name", "phone", "email"],
+            "required": ["service", "start", "staff", "name", "phone", "email"],
             "additionalProperties": False,
         },
         "strict": True,
@@ -142,6 +145,15 @@ class SalonAgent:
             + (f". {x['note']}" if x.get("note") else "")
             for x in self.booking.services
         )
+        team = self.booking.staff
+        team_block = ""
+        if team:
+            lines = "\n".join(f"- {m['name']}" + (f" ({m['title']})" if m.get("title") else "") + ": "
+                               + ", ".join(m.get("services") or []) for m in team)
+            team_block = f"""
+Екип (кой какво прави):
+{lines}
+"""
         known = []
         if customer.get("name"):
             known.append(f"име: {customer['name']}")
@@ -156,7 +168,8 @@ class SalonAgent:
             + (f" ({n})" if n else "") for a, b, n in upcoming)) if upcoming else ""
         offered = self.current_offer(customer)
         if offered:
-            offer_txt = "\n".join(f"{o['n']}) {o['service']}: {o['label']} – start {o['start']}" for o in offered)
+            offer_txt = "\n".join(f"{o['n']}) {o['service']}: {o['label']}" + (f" при {o['staff']}" if o.get("staff") else "")
+                                  + f" – start {o['start']}" + (f", staff {o['staff']}" if o.get("staff") else "") for o in offered)
             offer_block = f"""
 Последно предложени свободни часове (проверени в календара, използвай точно тези start стойности):
 {offer_txt}
@@ -180,6 +193,7 @@ class SalonAgent:
 Услуги (име: продължителност, цена, описание). Предлагай само тези:
 {services}
 
+{team_block}
 Какво знаем за клиентката: {', '.join(known) if known else 'нищо'}.
 {offer_block}
 Правила:
@@ -191,6 +205,9 @@ class SalonAgent:
 - Никога не казвай, че си сгрешила или си погледнала грешно. Ако час вече е зает, кажи, че току-що
   е бил зает, и предложи нови часове от find_free_slots.
 - Предлагай най-много 3 часа наведнъж, с ден от седмицата и дата.
+- Ако има екип: не питай при кого иска клиентката. Казвай при кого е часът („в 15:00 при Ани“).
+  Ако клиентката иска конкретен човек, подай името в staff на find_free_slots. В book_appointment
+  подавай staff точно от избрания слот.
 - Преди book_appointment трябва да имаш избрана услуга, избран час, име, телефон и имейл.
   Ако нещо липсва, попитай. За имейла кажи, че там ще получи потвърждение с всички детайли
   и часа за календара си. Ако клиентката не иска да даде имейл, запиши без него
@@ -228,27 +245,43 @@ class SalonAgent:
             raise ValueError(f"Няма услуга „{name}“. Налични: {names}")
         return service
 
+    def _staff_or_error(self, name: str, service: dict | None = None) -> dict | None:
+        if not (name or "").strip() or not self.booking.staff:
+            return None
+        member = self.booking.find_staff(name)
+        if not member:
+            names = ", ".join(m["name"] for m in self.booking.staff)
+            raise ValueError(f"Няма служител „{name}“. В екипа са: {names}")
+        if service and service["name"] not in (member.get("services") or []):
+            who = ", ".join(m["name"] for m in self.booking.staff_for(service)) or "никой"
+            raise ValueError(f"{member['name']} не прави „{service['name']}“. Прави я: {who}")
+        return member
+
     def _tool_find(self, args: dict) -> str:
         service = self._service_or_error(args["service"])
+        member = self._staff_or_error(args.get("staff", ""), service)
+        if self.booking.staff and not self.booking.staff_for(service):
+            raise ValueError(f"В момента никой в екипа не прави „{service['name']}“.")
         d_from = date.fromisoformat(args["date_from"])
         d_to = date.fromisoformat(args["date_to"])
         if d_to < d_from:
             d_from, d_to = d_to, d_from
         d_to = min(d_to, d_from + timedelta(days=14))
-        slots = self.booking.free_slots(service, d_from, d_to, args.get("time_of_day", "any"))
+        slots = self.booking.free_slots_staff(service, d_from, d_to, args.get("time_of_day", "any"), member=member)
         if not slots:
             return json.dumps({"service": service["name"], "slots": [],
                                "note": "Няма свободни часове в този период. Предложи друг период."},
                               ensure_ascii=False)
-        items = [{"n": i, "service": service["name"], "start": s.isoformat(),
-                  "label": format_dt_bg(s, self.booking.tz)} for i, s in enumerate(slots, 1)]
+        items = [{"n": i, "service": service["name"], "start": s.isoformat(), "staff": m["name"] if m else "",
+                  "label": format_dt_bg(s, self.booking.tz)} for i, (s, m) in enumerate(slots, 1)]
         if self._customer is not None:
             self.db.update_customer(self._customer["id"], self.salon_id, offered=json.dumps(items, ensure_ascii=False))
             self._customer["offered"] = json.dumps(items, ensure_ascii=False)
         return json.dumps({
             "service": service["name"],
             "duration_min": service["duration"],
-            "slots": [{"n": it["n"], "start": it["start"], "label": it["label"]} for it in items],
+            "slots": [{"n": it["n"], "start": it["start"], "label": it["label"], **({"staff": it["staff"]} if it["staff"] else {})}
+                      for it in items],
         }, ensure_ascii=False)
 
     def current_offer(self, customer: dict) -> list[dict]:
@@ -278,13 +311,15 @@ class SalonAgent:
                                 **({"email": email} if email else {}))
         fresh = self.db.get_customer(customer["id"], self.salon_id)
         customer.update(fresh)
-        result = self.booking.book(fresh, service, start)
+        member = self._staff_or_error(args.get("staff", ""), service)
+        result = self.booking.book(fresh, service, start, member=member)
         if not result.ok:
             return f"Неуспешно: {result.message} Потърси нови часове с find_free_slots.", True
         self.db.update_customer(customer["id"], self.salon_id, offered="[]")
         customer["offered"] = "[]"
         return json.dumps({"booked": True, "service": service["name"],
                            "when": format_dt_bg(result.start, self.booking.tz),
+                           **({"staff": result.staff["name"]} if result.staff else {}),
                            "confirmation_email": fresh.get("email") or None,
                            "confirmation_sms": bool(fresh.get("phone"))}, ensure_ascii=False), False
 

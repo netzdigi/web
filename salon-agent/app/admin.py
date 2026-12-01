@@ -242,7 +242,10 @@ def appointments(request: Request, days: int = 7):
     except Exception as exc:  # noqa: BLE001
         error = f"Календарът не отговаря ({exc.__class__.__name__}). Проверете „Канали“."
     by_event = _db(request).bookings_by_event(sid)
-    rows = [{"event": e, "ai": e.id in by_event or e.private.get("source") == "salon-agent"} for e in events]
+    team = {m["id"]: m["name"] for m in tenant.booking.staff}
+    rows = [{"event": e, "ai": e.id in by_event or e.private.get("source") == "salon-agent",
+             "staff": (by_event.get(e.id) or {}).get("staff") or team.get(e.private.get("staff_id", ""), "")}
+            for e in events]
     return render(request, "appointments.html", "appointments", rows=rows, days=days, error=error)
 
 
@@ -514,6 +517,61 @@ async def hours_save(request: Request):
     db.update_salon_settings(sid, s)
     flash(request, "Работното време е запазено. Асистентката вече записва по новия график.")
     return _redirect("/admin/hours")
+
+
+# --- Team ---------------------------------------------------------------------
+
+def parse_team(form, service_names: list[str]) -> tuple[list[dict], list[str]]:
+    team, errors, seen = [], [], set()
+    for key in form.getlist("row"):
+        key = str(key)
+        if not re.fullmatch(r"[a-z0-9]{1,16}", key):
+            continue
+        name = str(form.get(f"{key}_name", "")).strip()[:60]
+        if not name:
+            continue
+        if name.lower() in seen:
+            errors.append(f"„{name}“ е въведена два пъти")
+            continue
+        seen.add(name.lower())
+        services = [str(v) for v in form.getlist(f"{key}_svc") if str(v) in service_names]
+        days = [str(v) for v in form.getlist(f"{key}_day") if str(v) in WEEKDAY_KEYS]
+        member = {"id": key, "name": name, "title": str(form.get(f"{key}_title", "")).strip()[:60],
+                  "services": services, "days": days, "calendar_id": str(form.get(f"{key}_cal", "")).strip()[:200],
+                  "active": form.get(f"{key}_active") == "1"}
+        if member["active"] and not services:
+            errors.append(f"{name}: изберете поне една услуга")
+        if member["active"] and not days:
+            errors.append(f"{name}: изберете поне един работен ден")
+        team.append(member)
+    return team, errors
+
+
+@router.get("/team", response_class=HTMLResponse)
+def team_page(request: Request):
+    _, sid = ctx(request)
+    s = _db(request).get_salon(sid)["settings"]
+    return render(request, "team.html", "team", team=s.get("staff", []), services=s.get("services", []),
+                  weekdays=list(zip(WEEKDAY_KEYS, WEEKDAYS_BG)), errors=[], new_key=secrets.token_hex(4))
+
+
+@router.post("/team")
+async def team_save(request: Request):
+    form = await form_checked(request)
+    _, sid = ctx(request)
+    db = _db(request)
+    s = dict(db.get_salon(sid)["settings"])
+    team, errors = parse_team(form, [x["name"] for x in s.get("services", [])])
+    if errors:
+        return render(request, "team.html", "team", team=team, services=s.get("services", []),
+                      weekdays=list(zip(WEEKDAY_KEYS, WEEKDAYS_BG)), errors=errors, new_key=secrets.token_hex(4))
+    s["staff"] = team
+    db.update_salon_settings(sid, s)
+    _registry(request).reset_calendar(sid)
+    active = [m for m in team if m["active"]]
+    flash(request, f"Екипът е запазен: {len(active)} активни. Асистентката вече записва при всеки поотделно."
+          if active else "Екипът е изчистен. Салонът работи като един график.")
+    return _redirect("/admin/team")
 
 
 # --- Leistungen und Preise --------------------------------------------------

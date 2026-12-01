@@ -73,7 +73,12 @@ class Registry:
         if not salon:
             return None
         calendar = self.calendar_for(salon)
-        booking = BookingService(self.db, salon, calendar, self.sender, now=self.now, base_url=self.settings.base_url)
+
+        def resolve(cal_id: str, _salon=salon) -> Calendar:
+            return self.calendar_for({**_salon, "channels": {**_salon["channels"], "calendar_id": cal_id}})
+
+        booking = BookingService(self.db, salon, calendar, self.sender, now=self.now,
+                                 base_url=self.settings.base_url, calendar_resolver=resolve)
         agent = SalonAgent(self.db, salon, booking, self.llm)
         return Tenant(salon, calendar, booking, agent)
 

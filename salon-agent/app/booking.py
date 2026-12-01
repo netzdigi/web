@@ -14,7 +14,7 @@ from .calendar_service import Calendar, busy_intervals
 from .db import Database, parse_iso, utcnow
 from .emails import confirmation_mail, salon_notification_mail
 from .messaging import Sender, normalize_phone_bg
-from .slots import (closed_ranges, find_free_slots, format_dt_bg, is_closed, is_slot_free,
+from .slots import (WEEKDAY_KEYS, closed_ranges, find_free_slots, format_dt_bg, is_closed, is_slot_free,
                     within_opening_hours)
 
 log = logging.getLogger(__name__)
@@ -32,11 +32,13 @@ class BookingResult:
     message: str
     booking_id: int | None = None
     start: datetime | None = None
+    staff: dict | None = None
 
 
 class BookingService:
     def __init__(self, db: Database, salon: dict, calendar: Calendar, sender: Sender,
-                 now: Callable[[], datetime] = utcnow, base_url: str = ""):
+                 now: Callable[[], datetime] = utcnow, base_url: str = "",
+                 calendar_resolver: Callable[[str], Calendar] | None = None):
         self.db = db
         self.salon = salon
         self.salon_id = salon["id"]
@@ -48,6 +50,7 @@ class BookingService:
         self.now = now
         self.base_url = base_url.rstrip("/")
         self.tz = ZoneInfo(self.settings.get("timezone") or "Europe/Sofia")
+        self._resolve_calendar = calendar_resolver or (lambda cal_id: self.calendar)
 
     # --- Leistungen ---------------------------------------------------------
     @property
@@ -65,18 +68,92 @@ class BookingService:
         matches = [s for s in self.services if needle in s["name"].lower() or s["name"].lower() in needle]
         return matches[0] if len(matches) == 1 else None
 
-    # --- freie Termine ------------------------------------------------------
-    def _busy(self, start: datetime, end: datetime) -> list[tuple[datetime, datetime]]:
-        return busy_intervals(self.calendar.list_events(start, end))
+    # --- Team ---------------------------------------------------------------
+    @property
+    def staff(self) -> list[dict]:
+        """Aktive Mitarbeiterinnen. Leer = das Studio arbeitet wie eine Person (wie früher)."""
+        return [m for m in self.settings.get("staff", []) or [] if m.get("active", True) and m.get("name")]
 
+    def find_staff(self, name: str) -> dict | None:
+        needle = (name or "").strip().lower()
+        if not needle:
+            return None
+        for m in self.staff:
+            if m["name"].lower() == needle or needle in m["name"].lower().split():
+                return m
+        matches = [m for m in self.staff if needle in m["name"].lower()]
+        return matches[0] if len(matches) == 1 else None
+
+    def staff_for(self, service: dict, preferred: dict | None = None) -> list[dict | None]:
+        """Wer diese Leistung macht. [None] heißt: kein Team eingetragen."""
+        team = self.staff
+        if not team:
+            return [None]
+        able = [m for m in team if service["name"] in (m.get("services") or [])]
+        if preferred is not None:
+            return [m for m in able if m["id"] == preferred["id"]]
+        return able
+
+    def staff_calendar(self, member: dict | None) -> Calendar:
+        if member and member.get("calendar_id"):
+            return self._resolve_calendar(member["calendar_id"])
+        return self.calendar
+
+    def _blocks(self, event, member: dict | None) -> bool:
+        """Blockiert ein Termin im gemeinsamen Kalender diese Mitarbeiterin?"""
+        if member is None:
+            return True
+        owner = (event.private or {}).get("staff_id")
+        if owner:
+            return owner == member["id"]
+        title = (event.summary or "").lower()
+        named = [m for m in self.staff if m["name"].lower() in title]
+        return not named or any(m["id"] == member["id"] for m in named)
+
+    def _busy(self, start: datetime, end: datetime, member: dict | None = None) -> list[tuple[datetime, datetime]]:
+        if member and member.get("calendar_id"):
+            return busy_intervals(self.staff_calendar(member).list_events(start, end))
+        events = [e for e in self.calendar.list_events(start, end) if self._blocks(e, member)]
+        return busy_intervals(events)
+
+    def _hours_for(self, member: dict | None) -> dict:
+        hours = self.settings.get("opening_hours", {})
+        if not member or not member.get("days"):
+            return hours
+        return {k: (v if k in member["days"] else None) for k, v in hours.items()}
+
+    # --- freie Termine ------------------------------------------------------
     def free_slots(self, service: dict, date_from, date_to, time_of_day: str = "any",
-                   limit: int = 8, max_per_day: int | None = 4) -> list[datetime]:
+                   limit: int = 8, max_per_day: int | None = 4, member: dict | None = None) -> list[datetime]:
+        return [t for t, _ in self.free_slots_staff(service, date_from, date_to, time_of_day, limit, max_per_day, member)]
+
+    def free_slots_staff(self, service: dict, date_from, date_to, time_of_day: str = "any",
+                         limit: int = 8, max_per_day: int | None = 4,
+                         member: dict | None = None) -> list[tuple[datetime, dict | None]]:
+        """Freie Startzeiten mit der Mitarbeiterin, die dann frei ist (erste passende in Team-Reihenfolge)."""
+        candidates = self.staff_for(service, member)
+        by_time: dict[datetime, dict | None] = {}
+        for m in candidates:
+            for t in self._free_for(service, date_from, date_to, time_of_day, m):
+                by_time.setdefault(t, m)
+        result: list[tuple[datetime, dict | None]] = []
+        per_day: dict = {}
+        for t in sorted(by_time):
+            if max_per_day is not None and per_day.get(t.date(), 0) >= max_per_day:
+                continue
+            per_day[t.date()] = per_day.get(t.date(), 0) + 1
+            result.append((t, by_time[t]))
+            if len(result) >= limit:
+                break
+        return result
+
+    def _free_for(self, service: dict, date_from, date_to, time_of_day: str, member: dict | None) -> list[datetime]:
         s = self.settings
         range_start = datetime.combine(date_from, datetime.min.time(), self.tz)
         range_end = datetime.combine(date_to, datetime.max.time(), self.tz)
         return find_free_slots(
-            busy=self._busy(range_start, range_end),
-            opening_hours=s.get("opening_hours", {}),
+            busy=self._busy(range_start, range_end, member),
+            opening_hours=self._hours_for(member),
             tz=self.tz,
             date_from=date_from,
             date_to=date_to,
@@ -87,14 +164,15 @@ class BookingService:
             buffer_min=int(s.get("buffer_minutes", 0)),
             max_days_ahead=int(s.get("max_days_ahead", 45)),
             time_of_day=time_of_day,
-            limit=limit,
-            max_per_day=max_per_day,
+            limit=200,
+            max_per_day=None,
             breaks=s.get("breaks", {}),
             closed=[(a, b) for a, b, _ in closed_ranges(s)],
         )
 
     # --- Buchen -------------------------------------------------------------
-    def book(self, customer: dict, service: dict, start: datetime, source: str = "ai") -> BookingResult:
+    def book(self, customer: dict, service: dict, start: datetime, source: str = "ai",
+             member: dict | None = None) -> BookingResult:
         s = self.settings
         start = start.astimezone(self.tz)
         duration = int(service["duration"])
@@ -109,30 +187,41 @@ class BookingService:
         if not within_opening_hours(start, duration, s.get("opening_hours", {}), self.tz, s.get("breaks", {})):
             return BookingResult(False, "Часът е извън работното време или в почивката.")
 
+        candidates = self.staff_for(service, member)
+        if not candidates:
+            who = ", ".join(m["name"] for m in self.staff_for(service)) or "никой в екипа"
+            return BookingResult(False, f"Тази услуга се прави от: {who}.")
         buffer = int(s.get("buffer_minutes", 0))
         with _BOOKING_LOCKS[self.salon_id]:
             # Erneut prüfen: zwischen Vorschlag und Zusage kann jemand anderes gebucht haben.
-            busy = self._busy(start - timedelta(minutes=buffer + 1), end + timedelta(minutes=buffer + 1))
-            if not is_slot_free(start, duration, busy, buffer):
+            chosen, found = None, False
+            for m in candidates:
+                if m is not None and m.get("days") and WEEKDAY_KEYS[start.weekday()] not in m["days"]:
+                    continue
+                busy = self._busy(start - timedelta(minutes=buffer + 1), end + timedelta(minutes=buffer + 1), m)
+                if is_slot_free(start, duration, busy, buffer):
+                    chosen, found = m, True
+                    break
+            if not found:
                 return BookingResult(False, "Този час току-що беше зает.")
-            summary = f"{service['name']} – {customer.get('name') or 'клиент'}"
+            summary = f"{service['name']} – {customer.get('name') or 'клиент'}" + (f" ({chosen['name']})" if chosen else "")
             description = "\n".join(filter(None, [
                 f"Телефон: {customer.get('phone')}" if customer.get("phone") else "",
                 f"Имейл: {customer.get('email')}" if customer.get("email") else "",
                 f"Канал: {customer.get('channel')}",
                 "Записано от Салон Асистент",
             ]))
-            event_id = self.calendar.create_event(
-                start, end, summary, description,
-                private={"source": "salon-agent", "customer_id": customer["id"]},
-            )
+            private = {"source": "salon-agent", "customer_id": customer["id"]}
+            if chosen:
+                private["staff_id"] = chosen["id"]
+            event_id = self.staff_calendar(chosen).create_event(start, end, summary, description, private=private)
             booking_id = self.db.add_booking(self.salon_id, customer["id"], service["name"],
-                                             start, end, event_id, source)
+                                             start, end, event_id, source, staff=chosen["name"] if chosen else "")
 
         self._schedule_followup(customer["id"], booking_id, end)
         self.send_confirmations(customer, service, start, end, booking_id)
-        self._notify_salon_new_booking(customer, service, start, end)
-        return BookingResult(True, "Записано", booking_id, start)
+        self._notify_salon_new_booking(customer, service, start, end, chosen)
+        return BookingResult(True, "Записано", booking_id, start, chosen)
 
     def _schedule_followup(self, customer_id: int, booking_id: int, end: datetime) -> None:
         s = self.settings
@@ -219,7 +308,8 @@ class BookingService:
         if ch.get("notify_phone") and ch.get("notify_sms", False) and sms:
             self._deliver(None, "sms", "notification", ch["notify_phone"], sms)
 
-    def _notify_salon_new_booking(self, customer: dict, service: dict, start: datetime, end: datetime) -> None:
+    def _notify_salon_new_booking(self, customer: dict, service: dict, start: datetime, end: datetime,
+                                  member: dict | None = None) -> None:
         start, end = start.astimezone(self.tz), end.astimezone(self.tz)
         who = customer.get("name") or "Клиентка"
         when = format_dt_bg(start, self.tz)
@@ -227,7 +317,8 @@ class BookingService:
                                                                                          customer["channel"])
         self.notify_salon(
             "booking", f"Нов час: {who} · {when}",
-            [("Услуга", service["name"]), ("Кога", f"{when} – {end:%H:%M}"), ("Цена", service.get("price", "")),
+            [("Услуга", service["name"]), ("Кога", f"{when} – {end:%H:%M}"), ("При", member["name"] if member else ""),
+             ("Цена", service.get("price", "")),
              ("Клиентка", who), ("Телефон", customer.get("phone", "")), ("Имейл", customer.get("email", "")),
              ("Канал", channel)],
             link=f"/admin/chats/{customer['id']}",
@@ -270,7 +361,12 @@ class BookingService:
         d_to = (visit_start + timedelta(days=int(s.get("followup_days_max", 30)))).date()
         hour = visit_start.hour
         window = "morning" if hour < 12 else "afternoon" if hour < 17 else "evening"
-        options = self.free_slots(service, d_from, d_to, window, limit=3, max_per_day=1)
+        # Wenn möglich wieder bei derselben Mitarbeiterin
+        same = self._same_staff(visit, service)
+        options = self.free_slots(service, d_from, d_to, window, limit=3, max_per_day=1, member=same) if same else []
+        if len(options) < 3:
+            more = self.free_slots(service, d_from, d_to, window, limit=3, max_per_day=1)
+            options += [o for o in more if o not in options][: 3 - len(options)]
         if len(options) < 3:
             extra = self.free_slots(service, d_from, d_to, "any", limit=6, max_per_day=1)
             options += [o for o in extra if o not in options][: 3 - len(options)]
@@ -301,6 +397,10 @@ class BookingService:
             self.db.add_message(self.salon_id, customer["id"], "out", "system", text)
         return "sent"
 
+    def _same_staff(self, visit: dict | None, service: dict) -> dict | None:
+        member = self.find_staff((visit or {}).get("staff", "")) if self.staff else None
+        return member if member and service["name"] in (member.get("services") or []) else None
+
     def try_accept_offer(self, customer: dict, text: str) -> str | None:
         """Antwortet die Kundin mit '1', '2' oder '3' auf ein Angebot, wird direkt gebucht.
 
@@ -324,7 +424,10 @@ class BookingService:
         if not service:
             return None
         start = datetime.fromisoformat(offer["options"][idx])
-        result = self.book(customer, service, start)
+        same = self._same_staff(visit, service)
+        result = self.book(customer, service, start, member=same) if same else None
+        if result is None or not result.ok:
+            result = self.book(customer, service, start)
         if result.ok:
             self.db.update_followup(offer["id"], self.salon_id, "accepted")
             return (f"Готово! Записахме ви за {service['name']} на {format_dt_bg(start, self.tz)}. "

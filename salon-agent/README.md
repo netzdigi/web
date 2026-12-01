@@ -21,7 +21,7 @@ Mit gesetztem `ANTHROPIC_API_KEY` antwortet die KI im Demo-Modus echt, sonst mit
 Den Agenten im Terminal testen: `python -m app.cli chat` (braucht `ANTHROPIC_API_KEY`).
 Qualitätstest mit dem echten Modell (30 Gesprächs-Szenarien, Bericht in `eval/report.md`):
 `ANTHROPIC_API_KEY=sk-ant-... python -m eval.run_eval`
-Tests: `python -m pytest -q tests` (77 Tests).
+Tests: `python -m pytest -q tests` (84 Tests).
 
 Im Admin unter **Разговори** gibt es außerdem einen **Test-Chat**: Das Studio schreibt als Kundin und sieht,
 wie die KI antwortet (es wird nichts verschickt, Buchungen landen aber im Kalender).
@@ -43,6 +43,7 @@ genau einem Studio, und jede Admin-Abfrage filtert nach dem Studio der eingelogg
 | **Начало** (Übersicht) | Einrichtungs-Checkliste, Zahlen der letzten 30 Tage, heutige Termine, offene Übergaben |
 | **Часове** (Termine) | Termine aus Google Calendar für 1/7/14/30 Tage, markiert ob von der KI oder von Hand |
 | **Разговори** (Chats) | Alle Unterhaltungen; Filter „wartet auf Sie“. Im Chat: selbst antworten, KI pausieren/aktivieren, Übergabe als erledigt markieren |
+| **Екип** (Team) | Mitarbeiterinnen mit Funktion, Leistungen, Arbeitstagen und optional eigenem Google Kalender. Die KI bucht parallel bei der passenden freien Person und nennt sie |
 | **Клиенти** (Kundinnen) | Suche nach Name/Telefon/E-Mail, Anzahl Termine, letzter Termin |
 | **Настройки** (Einstellungen) | Salon-Infos (auch für die KI), Öffnungszeiten, Buchungsregeln, Folgetermin-Tage und Uhrzeit, Bestätigungskanäle, Leistungen mit Dauer und Preis |
 | **Канали** (Kanäle) | Google-Kalender-ID, Viber-Token, Facebook-/Instagram-IDs und Token, SMS-Absender, E-Mail für Benachrichtigungen; Knöpfe „Kalender prüfen“ und „Viber verbinden“; Protokoll der Bestätigungen |
@@ -129,5 +130,5 @@ app/db.py             Datenbank (Studios, Benutzer, Kundinnen, Chats, Übergaben
 app/demo.py           Demo-Server mit Beispieldaten
 app/cli.py            Hilfsbefehle
 salon.yaml            Vorlage für Leistungen/Öffnungszeiten neuer Studios
-tests/                77 automatische Tests
+tests/                84 automatische Tests
 ```

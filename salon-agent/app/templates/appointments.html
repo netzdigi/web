@@ -8,13 +8,14 @@
 <div class="card scroll">
   {% if rows %}
   <table>
-    <thead><tr><th>Кога</th><th>Час</th><th>Описание</th><th>Записан от</th></tr></thead>
+    <thead><tr><th>Кога</th><th>Час</th><th>Описание</th><th>При</th><th>Записан от</th></tr></thead>
     <tbody>
     {% for r in rows %}
       <tr>
         <td>{{ r.event.start | bgdt(tz) }}</td>
         <td>{{ r.event.start.astimezone(tz).strftime('%H:%M') }}–{{ r.event.end.astimezone(tz).strftime('%H:%M') }}</td>
         <td>{{ r.event.summary }}</td>
+        <td>{{ r.staff or '–' }}</td>
         <td>{% if r.ai %}<span class="tag ai">асистентката</span>{% else %}<span class="tag">ръчно</span>{% endif %}</td>
       </tr>
     {% endfor %}

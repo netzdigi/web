@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Екип</h1>
+<p class="hint" style="margin-bottom:16px">Въведете кой какви услуги прави и в кои дни работи. Асистентката записва при свободен служител, който прави услугата, и казва на клиентката при кого е часът. Без екип салонът работи като един общ график.</p>
+{% if errors %}<div class="flash error" role="alert">Не е запазено: {{ errors | join("; ") }}</div>{% endif %}
+<form method="post" action="/admin/team" id="teamform">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div id="members">
+  {% for m in team %}{% set k = m.id %}
+    <div class="card member">
+      <input type="hidden" name="row" value="{{ k }}">
+      <div class="row">
+        <div><label for="{{ k }}_name">Име</label><input id="{{ k }}_name" type="text" name="{{ k }}_name" value="{{ m.name }}" required></div>
+        <div><label for="{{ k }}_title">Длъжност</label><input id="{{ k }}_title" type="text" name="{{ k }}_title" value="{{ m.title }}" placeholder="напр. Маникюристка"></div>
+        <div style="flex:0 0 auto"><label for="{{ k }}_active">Активна</label><select id="{{ k }}_active" name="{{ k }}_active"><option value="1" {{ 'selected' if m.active }}>да</option><option value="0" {{ '' if m.active else 'selected' }}>не</option></select></div>
+      </div>
+      <fieldset class="opts"><legend>Услуги</legend>{% for s in services %}<label><input type="checkbox" name="{{ k }}_svc" value="{{ s.name }}" {{ 'checked' if s.name in m.services }}> {{ s.name }}</label>{% endfor %}</fieldset>
+      <fieldset class="opts"><legend>Работни дни</legend>{% for d, label in weekdays %}<label><input type="checkbox" name="{{ k }}_day" value="{{ d }}" {{ 'checked' if d in m.days }}> {{ label }}</label>{% endfor %}</fieldset>
+      <label for="{{ k }}_cal">Собствен Google календар (по желание)</label>
+      <input id="{{ k }}_cal" type="text" name="{{ k }}_cal" value="{{ m.calendar_id }}" placeholder="празно = общият календар на салона">
+      <p><button type="button" class="link del">Премахни</button></p>
+    </div>
+  {% endfor %}
+  </div>
+  <p><button type="button" class="sec" id="addm">+ Добави служител</button> <button>Запази</button></p>
+</form>
+<template id="tplm">
+  <div class="card member">
+    <input type="hidden" name="row" value="KEY">
+    <div class="row">
+      <div><label for="KEY_name">Име</label><input id="KEY_name" type="text" name="KEY_name" required></div>
+      <div><label for="KEY_title">Длъжност</label><input id="KEY_title" type="text" name="KEY_title" placeholder="напр. Фризьор"></div>
+      <div style="flex:0 0 auto"><label for="KEY_active">Активна</label><select id="KEY_active" name="KEY_active"><option value="1" selected>да</option><option value="0">не</option></select></div>
+    </div>
+    <fieldset class="opts"><legend>Услуги</legend>{% for s in services %}<label><input type="checkbox" name="KEY_svc" value="{{ s.name }}"> {{ s.name }}</label>{% endfor %}</fieldset>
+    <fieldset class="opts"><legend>Работни дни</legend>{% for d, label in weekdays %}<label><input type="checkbox" name="KEY_day" value="{{ d }}" {{ 'checked' if salon.settings.opening_hours.get(d) }}> {{ label }}</label>{% endfor %}</fieldset>
+    <label for="KEY_cal">Собствен Google календар (по желание)</label>
+    <input id="KEY_cal" type="text" name="KEY_cal" placeholder="празно = общият календар на салона">
+    <p><button type="button" class="link del">Премахни</button></p>
+  </div>
+</template>
+<div class="card"><h2>Как се отбелязват ръчните часове</h2>
+  <p class="hint">Ако служителите нямат собствен календар, напишете името им в заглавието на ръчно въведения час в общия календар (напр. „Педикюр – Галя (Ани)“). Час без име блокира всички, за да няма двойно записване.</p></div>
+<style>
+.member{margin-bottom:12px}
+.opts{border:0;padding:0;margin:12px 0}.opts legend{font-weight:600;margin-bottom:6px}
+.opts label{display:inline-flex;gap:8px;align-items:center;font-weight:400;margin:4px 16px 4px 0}.opts input{width:18px;height:18px}
+select{width:100%;padding:10px;border:1px solid #c9ced8;border-radius:8px;font:inherit;background:#fff}
+</style>
+<script>
+{
+  const box = document.getElementById("members");
+  document.getElementById("addm").addEventListener("click", () => {
+    const key = Math.random().toString(36).slice(2, 10).replace(/[^a-z0-9]/g, "") || "n" + Date.now();
+    const html = document.getElementById("tplm").innerHTML.replaceAll("KEY", key);
+    box.insertAdjacentHTML("beforeend", html);
+    box.lastElementChild.querySelector("input[type=text]").focus();
+  });
+  box.addEventListener("click", e => { const b = e.target.closest(".del"); if (b) b.closest(".member").remove(); });
+}
+</script>
+{% endblock %}
