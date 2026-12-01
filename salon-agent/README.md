@@ -19,7 +19,7 @@ Der Demo-Server hat Beispieldaten (Termine, Chats, eine offene Übergabe). Nicht
 Mit gesetztem `ANTHROPIC_API_KEY` antwortet die KI im Demo-Modus echt, sonst mit einem Platzhalter.
 
 Den Agenten im Terminal testen: `python -m app.cli chat` (braucht `ANTHROPIC_API_KEY`).
-Tests: `python -m pytest -q tests` (41 Tests).
+Tests: `python -m pytest -q tests` (42 Tests).
 
 Im Admin unter **Разговори** gibt es außerdem einen **Test-Chat**: Das Studio schreibt als Kundin und sieht,
 wie die KI antwortet (es wird nichts verschickt, Buchungen landen aber im Kalender).
@@ -69,7 +69,8 @@ der letzten Nachricht der Kundin möglich (Meta-Regel); die Seite zeigt das an.
      (Recht „Änderungen an Terminen vornehmen“), Kalender-ID eintragen, „Kalender prüfen“
    - Viber: Bot bei Rakuten Viber beantragen, Token eintragen, „Viber verbinden“
      (Webhook `BASE_URL/webhook/viber/<studio>` wird automatisch gesetzt)
-   - Facebook-Seite/Instagram mit deiner Meta-App verbinden, Page-ID, Instagram-ID und Page Token eintragen
+   - Facebook-Seite/Instagram: Page-ID, Instagram-ID und Page Token eintragen, dann „Свържи Facebook / Instagram“
+     (Schritt für Schritt: `ANLEITUNG-FACEBOOK-INSTAGRAM.md`)
    - SMS-Absendername (max. 11 Zeichen, vorher bei Twilio für Bulgarien prüfen)
 
 Alternativ per Kommandozeile: `python -m app.cli create-superadmin EMAIL`, `python -m app.cli run-followups`,
@@ -121,5 +122,5 @@ app/db.py             Datenbank (Studios, Benutzer, Kundinnen, Chats, Übergaben
 app/demo.py           Demo-Server mit Beispieldaten
 app/cli.py            Hilfsbefehle
 salon.yaml            Vorlage für Leistungen/Öffnungszeiten neuer Studios
-tests/                41 automatische Tests
+tests/                42 automatische Tests
 ```

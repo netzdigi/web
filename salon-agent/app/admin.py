@@ -444,6 +444,22 @@ async def channels_viber_connect(request: Request):
     return _redirect("/admin/channels")
 
 
+@router.post("/channels/meta-connect")
+async def channels_meta_connect(request: Request):
+    await form_checked(request)
+    _, sid = ctx(request)
+    salon = _db(request).get_salon(sid)
+    page_id = salon["channels"].get("meta_page_id", "")
+    token = salon["secrets"].get("meta_page_token", "")
+    if not (page_id and token):
+        flash(request, "Първо въведете Facebook Page ID и Page Access Token.", "error")
+        return _redirect("/admin/channels")
+    ok, err = _registry(request).sender.subscribe_meta_page(page_id, token)
+    flash(request, "Facebook и Instagram са свързани. Пишете на страницата, за да проверите." if ok
+          else f"Неуспешно свързване: {err}", "ok" if ok else "error")
+    return _redirect("/admin/channels")
+
+
 # --- Profil -----------------------------------------------------------------
 
 @router.get("/profile", response_class=HTMLResponse)

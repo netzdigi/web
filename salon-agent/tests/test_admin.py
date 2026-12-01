@@ -104,6 +104,17 @@ def test_channels_keep_token_and_block_duplicate_meta_id(client, db, salon_id):
     assert s["channels"]["meta_page_id"] == "NEW" and s["secrets"]["viber_token"] == "viber-token-1"
 
 
+def test_meta_connect_subscribes_page(client, db, salon_id, sender):
+    login(client)
+    token = csrf(client, "/admin/channels")
+    page = client.post("/admin/channels/meta-connect", data={"csrf": token}).text
+    assert sender.to("meta_subscribe") == [{"channel": "meta_subscribe", "page": "PAGE1"}]
+    assert "са свързани" in page
+    db.update_salon_channels(salon_id, {"meta_page_id": ""})
+    page = client.post("/admin/channels/meta-connect", data={"csrf": token}).text
+    assert "Първо въведете" in page and len(sender.to("meta_subscribe")) == 1
+
+
 def test_superadmin_creates_and_enters_salon(client, db):
     assert login(client, "root@platform.bg").headers["location"] == "/admin/salons"
     token = csrf(client, "/admin/salons")

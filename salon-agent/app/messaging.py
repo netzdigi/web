@@ -39,6 +39,7 @@ class Sender(Protocol):
     def send_sms(self, sender_name: str, phone: str, text: str) -> tuple[bool, str]: ...
     def send_email(self, to: str, subject: str, text: str) -> tuple[bool, str]: ...
     def set_viber_webhook(self, token: str, url: str) -> tuple[bool, str]: ...
+    def subscribe_meta_page(self, page_id: str, page_token: str) -> tuple[bool, str]: ...
 
 
 @dataclass
@@ -68,6 +69,9 @@ class RecordingSender:
 
     def set_viber_webhook(self, token, url):
         return self._record("viber_webhook", url=url)
+
+    def subscribe_meta_page(self, page_id, page_token):
+        return self._record("meta_subscribe", page=page_id)
 
     def to(self, channel: str) -> list[dict]:
         return [m for m in self.sent if m["channel"] == channel]
@@ -111,6 +115,21 @@ class RealSender:
             return False, data.get("status_message", r.text)
         except Exception as exc:  # noqa: BLE001
             return False, str(exc)
+
+    def subscribe_meta_page(self, page_id, page_token):
+        """Meldet die Facebook-Seite bei der Meta-App an, damit Nachrichten (auch Instagram) ankommen."""
+        if not (page_id and page_token):
+            return False, "липсва Page ID или Page Token"
+        try:
+            r = self.http.post(
+                f"https://graph.facebook.com/{self.s.meta_graph_version}/{page_id}/subscribed_apps",
+                params={"access_token": page_token, "subscribed_fields": "messages,messaging_postbacks"},
+            )
+            if r.status_code == 200 and r.json().get("success"):
+                return True, ""
+            return False, f"Meta: {r.text[:300]}"
+        except Exception as exc:  # noqa: BLE001
+            return False, f"Meta: {exc}"
 
     def send_meta(self, page_token, recipient, text):
         if not page_token:
