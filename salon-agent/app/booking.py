@@ -49,7 +49,8 @@ class BookingService:
     # --- Leistungen ---------------------------------------------------------
     @property
     def services(self) -> list[dict]:
-        return self.settings.get("services", [])
+        """Nur aktive Leistungen (ausgeschaltete bietet die Assistentin nicht an)."""
+        return [x for x in self.settings.get("services", []) if x.get("active", True)]
 
     def find_service(self, name: str) -> dict | None:
         needle = (name or "").strip().lower()

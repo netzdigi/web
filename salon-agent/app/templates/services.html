@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Услуги и цени</h1>
+<p class="hint" style="margin-bottom:16px">Асистентката предлага и записва само активните услуги от този списък, с тази продължителност и цена. Промените важат веднага.</p>
+{% if errors %}<div class="flash error" role="alert">Не е запазено: {{ errors | join("; ") }}</div>{% endif %}
+<form method="post" action="/admin/services" id="svcform">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="card scroll">
+    <table class="svc">
+      <thead><tr><th>Услуга</th><th>Минути</th><th>Цена</th><th>Описание за асистентката (по желание)</th><th>Активна</th><th><span class="sr">Изтрий</span></th></tr></thead>
+      <tbody id="rows">
+      {% for x in rows %}
+        <tr>
+          <td data-l="Услуга"><input type="text" name="svc_name" value="{{ x.name }}" aria-label="Услуга" required></td>
+          <td data-l="Минути"><input type="number" name="svc_duration" value="{{ x.duration }}" min="5" max="600" step="5" aria-label="Минути" required></td>
+          <td data-l="Цена"><input type="text" name="svc_price" value="{{ x.price }}" placeholder="напр. 25 €" aria-label="Цена"></td>
+          <td data-l="Описание"><input type="text" name="svc_note" value="{{ x.note or '' }}" placeholder="напр. включва оформяне и масаж на ръцете" aria-label="Описание"></td>
+          <td data-l="Активна"><select name="svc_active" aria-label="Активна"><option value="1" {{ 'selected' if x.get('active', true) }}>да</option><option value="0" {{ '' if x.get('active', true) else 'selected' }}>не</option></select></td>
+          <td><button type="button" class="link del" aria-label="Изтрий услугата">Изтрий</button></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <p><button type="button" class="sec" id="add">+ Добави услуга</button></p>
+  </div>
+  <p><button>Запази</button></p>
+</form>
+<template id="tpl">
+  <tr>
+    <td data-l="Услуга"><input type="text" name="svc_name" aria-label="Услуга" required></td>
+    <td data-l="Минути"><input type="number" name="svc_duration" min="5" max="600" step="5" value="60" aria-label="Минути" required></td>
+    <td data-l="Цена"><input type="text" name="svc_price" placeholder="напр. 25 €" aria-label="Цена"></td>
+    <td data-l="Описание"><input type="text" name="svc_note" placeholder="по желание" aria-label="Описание"></td>
+    <td data-l="Активна"><select name="svc_active" aria-label="Активна"><option value="1" selected>да</option><option value="0">не</option></select></td>
+    <td><button type="button" class="link del" aria-label="Изтрий услугата">Изтрий</button></td>
+  </tr>
+</template>
+<style>
+.svc input,.svc select{min-width:0}
+.svc td:nth-child(2){width:7em}.svc td:nth-child(5){width:6em}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+@media(max-width:700px){.svc thead{display:none}.svc tr{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:12px 0;border-bottom:1px solid var(--line)}.svc td{border:0;padding:0}.svc td:first-child,.svc td:nth-child(4){grid-column:1/-1}.svc td::before{content:attr(data-l);display:block;font-size:12px;color:var(--muted)}}
+</style>
+<script>
+{
+  const rows = document.getElementById("rows");
+  document.getElementById("add").addEventListener("click", () => {
+    rows.append(document.getElementById("tpl").content.cloneNode(true));
+    rows.lastElementChild.querySelector("input").focus();
+  });
+  rows.addEventListener("click", e => {
+    const b = e.target.closest(".del");
+    if (b && rows.children.length > 1) b.closest("tr").remove();
+  });
+}
+</script>
+{% endblock %}

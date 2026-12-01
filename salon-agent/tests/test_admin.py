@@ -74,19 +74,58 @@ def test_staff_reply_pauses_ai_and_sends(client, db, salon_id, sender):
     assert db.get_customer(c["id"], salon_id)["ai_paused"] == 0
 
 
-def test_settings_save_parses_services_and_hours(client, db, salon_id):
+def test_settings_save_hours_and_rules(client, db, salon_id):
     login(client)
     token = csrf(client, "/admin/settings")
-    data = {"csrf": token, "name": "Белла Студио", "services": "Маникюр | 60 | 30 лв.\nгрешен ред\n",
-            "open_mon": "10:00", "close_mon": "18:00", "followup_enabled": "1", "confirm_sms": "1"}
-    page = client.post("/admin/settings", data=data).text
+    data = {"csrf": token, "name": "Белла Студио", "open_mon": "10:00", "close_mon": "18:00",
+            "followup_enabled": "1", "confirm_sms": "1"}
+    client.post("/admin/settings", data=data)
     s = db.get_salon(salon_id)
     assert s["name"] == "Белла Студио"
-    assert s["settings"]["services"] == [{"name": "Маникюр", "duration": 60, "price": "30 лв."}]
     assert s["settings"]["opening_hours"]["mon"] == ["10:00", "18:00"]
     assert s["settings"]["opening_hours"]["tue"] is None
     assert s["settings"]["confirm_channels"] == {"viber": False, "sms": True, "email": False}
-    assert "Ред 2" in page
+    assert len(s["settings"]["services"]) == 5  # Leistungen bleiben unverändert
+
+
+def svc_form(token, rows):
+    data = {"csrf": token, "svc_name": [], "svc_duration": [], "svc_price": [], "svc_note": [], "svc_active": []}
+    for name, dur, price, note, active in rows:
+        data["svc_name"].append(name); data["svc_duration"].append(dur); data["svc_price"].append(price)
+        data["svc_note"].append(note); data["svc_active"].append(active)
+    return data
+
+
+def test_services_editor_saves_per_salon(client, db, salon_id):
+    other = make_salon(db, "lili", "Студио Лили")
+    login(client)
+    page = client.get("/admin/services").text
+    assert 'value="Маникюр с гел лак"' in page and 'value="23 €"' in page
+    token = csrf(client, "/admin/services")
+    page = client.post("/admin/services", data=svc_form(token, [
+        ("Мигли 3D", "120", "45 €", "включва сваляне на старите", "1"),
+        ("Вежди", "30", "15 €", "", "0"),
+        ("", "", "", "", "1"),  # leere Zeile wird ignoriert
+    ])).text
+    assert "Запазено: 2 услуги" in page
+    services = db.get_salon(salon_id)["settings"]["services"]
+    assert services == [
+        {"name": "Мигли 3D", "duration": 120, "price": "45 €", "note": "включва сваляне на старите", "active": True},
+        {"name": "Вежди", "duration": 30, "price": "15 €", "note": "", "active": False}]
+    assert len(db.get_salon(other)["settings"]["services"]) == 5  # anderes Studio unverändert
+
+
+def test_services_editor_rejects_bad_input_and_keeps_old(client, db, salon_id):
+    login(client)
+    token = csrf(client, "/admin/services")
+    page = client.post("/admin/services", data=svc_form(token, [
+        ("Маникюр", "3", "10 €", "", "1"), ("Педикюр", "60", "", "", "1"), ("педикюр", "45", "", "", "1"),
+    ])).text
+    assert "Не е запазено" in page and "между 5 и 600" in page and "два пъти" in page
+    assert 'value="Маникюр"' in page  # Eingaben bleiben stehen
+    assert len(db.get_salon(salon_id)["settings"]["services"]) == 5
+    page = client.post("/admin/services", data=svc_form(token, [("Педикюр", "60", "", "", "0")])).text
+    assert "поне една активна" in page
 
 
 def test_channels_keep_token_and_block_duplicate_meta_id(client, db, salon_id):

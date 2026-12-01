@@ -5,7 +5,7 @@ slug: bella
 info: |
   Студио за маникюр и педикюр в центъра на София.
   Адрес: ул. „Граф Игнатиев“ 12, ет. 1. Има платен паркинг (синя зона) наблизо.
-  Плащане в брой или с карта.
+  Плащане в брой или с карта (в евро).
 address: ул. „Граф Игнатиев“ 12, София
 phone: "0888 000 111"
 timezone: Europe/Sofia
@@ -30,8 +30,8 @@ confirm_channels:
   sms: true
   email: true
 services:
-  - {name: "Маникюр с гел лак", duration: 90, price: "45 лв."}
-  - {name: "Класически маникюр", duration: 45, price: "25 лв."}
-  - {name: "Изграждане с гел", duration: 120, price: "70 лв."}
-  - {name: "Педикюр", duration: 60, price: "40 лв."}
-  - {name: "Сваляне на гел лак", duration: 30, price: "10 лв."}
+  - {name: "Маникюр с гел лак", duration: 90, price: "23 €"}
+  - {name: "Класически маникюр", duration: 45, price: "13 €"}
+  - {name: "Изграждане с гел", duration: 120, price: "36 €"}
+  - {name: "Педикюр", duration: 60, price: "20 €"}
+  - {name: "Сваляне на гел лак", duration: 30, price: "5 €"}

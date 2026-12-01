@@ -170,7 +170,7 @@ def overview(request: Request):
     }
     ch = salon["channels"]
     checklist = [
-        ("Услуги и цени", bool(salon["settings"].get("services")), "/admin/settings"),
+        ("Услуги и цени", bool(salon["settings"].get("services")), "/admin/services"),
         ("Работно време", bool(salon["settings"].get("opening_hours")), "/admin/settings"),
         ("Google Calendar", bool(ch.get("calendar_id")), "/admin/channels"),
         ("Имейл за известия", bool(ch.get("notify_email")), "/admin/channels"),
@@ -300,24 +300,41 @@ def customers(request: Request, q: str = ""):
 
 # --- Einstellungen ----------------------------------------------------------
 
-def parse_services(text: str) -> tuple[list[dict], list[str]]:
-    services, errors = [], []
-    for n, line in enumerate(text.splitlines(), 1):
-        if not line.strip():
+def parse_service_rows(form) -> tuple[list[dict], list[str], list[dict]]:
+    """Liest die Zeilen des Leistungs-Editors. Leere Zeilen werden ignoriert.
+
+    Gibt (gültige Leistungen, Fehler, alle eingegebenen Zeilen zum erneuten Anzeigen) zurück."""
+    names, durations = form.getlist("svc_name"), form.getlist("svc_duration")
+    prices, notes, active = form.getlist("svc_price"), form.getlist("svc_note"), form.getlist("svc_active")
+    services, errors, seen, entered = [], [], set(), []
+    for i, raw in enumerate(names):
+        name = str(raw).strip()[:80]
+        dur = str(durations[i] if i < len(durations) else "").strip()
+        price = str(prices[i] if i < len(prices) else "").strip()[:40]
+        note = str(notes[i] if i < len(notes) else "").strip()[:300]
+        is_active = str(active[i] if i < len(active) else "1") == "1"
+        if not (name or dur or price or note):
             continue
-        parts = [p.strip() for p in line.split("|")]
-        if len(parts) < 2 or not parts[0]:
-            errors.append(f"Ред {n}: формат „Име | минути | цена“")
+        row = i + 1
+        entered.append({"name": name, "duration": dur, "price": price, "note": note, "active": is_active})
+        if not name:
+            errors.append(f"Ред {row}: липсва име на услугата")
             continue
         try:
-            duration = int(parts[1])
+            duration = int(dur)
             if not 5 <= duration <= 600:
                 raise ValueError
         except ValueError:
-            errors.append(f"Ред {n}: невалидна продължителност")
+            errors.append(f"„{name}“: продължителността трябва да е между 5 и 600 минути")
             continue
-        services.append({"name": parts[0], "duration": duration, "price": parts[2] if len(parts) > 2 else ""})
-    return services, errors
+        if name.lower() in seen:
+            errors.append(f"„{name}“ е въведена два пъти")
+            continue
+        seen.add(name.lower())
+        services.append({"name": name, "duration": duration, "price": price, "note": note, "active": is_active})
+    if not errors and not any(s["active"] for s in services):
+        errors.append("Нужна е поне една активна услуга.")
+    return services, errors, entered
 
 
 def _int(form, key: str, default: int, lo: int, hi: int) -> int:
@@ -366,17 +383,36 @@ async def settings_save(request: Request):
     s["followup_days_max"] = max(s["followup_days_min"], _int(form, "followup_days_max", 30, 1, 120))
     s["followup_send_hour"] = _int(form, "followup_send_hour", 19, 8, 21)
     s["confirm_channels"] = {k: form.get(f"confirm_{k}") == "1" for k in ("viber", "sms", "email")}
-    services, svc_errors = parse_services(str(form.get("services", "")))
-    errors += svc_errors
-    if services:
-        s["services"] = services
-    else:
-        errors.append("Нужна е поне една услуга.")
     name = str(form.get("name", "")).strip() or salon["name"]
     db.update_salon_settings(sid, s, name=name)
     flash(request, "Запазено." if not errors else "Запазено с грешки: " + "; ".join(errors),
           "ok" if not errors else "error")
     return _redirect("/admin/settings")
+
+
+# --- Leistungen und Preise --------------------------------------------------
+
+@router.get("/services", response_class=HTMLResponse)
+def services_page(request: Request):
+    _, sid = ctx(request)
+    rows = _db(request).get_salon(sid)["settings"].get("services", [])
+    return render(request, "services.html", "services", rows=rows, errors=[])
+
+
+@router.post("/services")
+async def services_save(request: Request):
+    form = await form_checked(request)
+    _, sid = ctx(request)
+    db = _db(request)
+    services, errors, entered = parse_service_rows(form)
+    if errors:  # nichts speichern, Eingaben mit Fehlern wieder anzeigen
+        return render(request, "services.html", "services", rows=entered, errors=errors)
+    salon = db.get_salon(sid)
+    s = dict(salon["settings"])
+    s["services"] = services
+    db.update_salon_settings(sid, s)
+    flash(request, f"Запазено: {len(services)} услуги. Асистентката вече използва новите цени.")
+    return _redirect("/admin/services")
 
 
 # --- Kanäle -----------------------------------------------------------------

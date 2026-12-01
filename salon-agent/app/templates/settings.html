@@ -58,12 +58,7 @@
   <label><input type="checkbox" name="confirm_email" value="1" {{ 'checked' if c.get('email', true) }}> Имейл</label>
 </div>
 
-<div class="card">
-  <h2>Услуги</h2>
-  <label for="services">По една на ред: Име | минути | цена</label>
-  <textarea id="services" name="services" style="min-height:200px">{% for x in s.services or [] %}{{ x.name }} | {{ x.duration }} | {{ x.price }}
-{% endfor %}</textarea>
-</div>
+<p class="hint">Услугите и цените се редактират в <a href="/admin/services">Услуги и цени</a>.</p>
 <p><button>Запази</button></p>
 </form>
 {% endblock %}

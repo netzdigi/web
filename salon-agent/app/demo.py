@@ -70,7 +70,7 @@ def build_demo(db: Database, calendars: dict[int, MemoryCalendar]) -> None:
 
     petya = db.get_or_create_customer(bella, "facebook", "demo-fb-petya", "Петя")
     db.add_message(bella, petya["id"], "in", "customer", "Колко струва педикюр и имате ли паркинг?")
-    db.add_message(bella, petya["id"], "out", "ai", "Педикюрът е 40 лв. Наблизо има платен паркинг (синя зона). Искате ли да ви запиша час?")
+    db.add_message(bella, petya["id"], "out", "ai", "Педикюрът е 20 €. Наблизо има платен паркинг (синя зона). Искате ли да ви запиша час?")
     db.execute("UPDATE customers SET last_inbound_at = ? WHERE id = ?", (iso(utcnow() - timedelta(days=2)), petya["id"]))
 
     # Ein Chat im anderen Studio – darf im Studio Bella nie sichtbar sein

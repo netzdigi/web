@@ -137,7 +137,8 @@ class SalonAgent:
         s = self.salon["settings"]
         services = "\n".join(
             f"- {x['name']}: {x['duration']} мин" + (f", {x['price']}" if x.get("price") else "")
-            for x in s.get("services", [])
+            + (f". {x['note']}" if x.get("note") else "")
+            for x in self.booking.services
         )
         known = []
         if customer.get("name"):
@@ -170,7 +171,7 @@ class SalonAgent:
 Работно време:
 {format_hours_bg(s.get('opening_hours', {}))}
 
-Услуги (име: продължителност, цена):
+Услуги (име: продължителност, цена, описание). Предлагай само тези:
 {services}
 
 Какво знаем за клиентката: {', '.join(known) if known else 'нищо'}.

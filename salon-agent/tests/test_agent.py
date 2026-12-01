@@ -145,3 +145,19 @@ def test_customer_times_and_opening_hours_are_allowed(registry, salon_id, llm):
     llm.add(response(text("В 18:30 вече затваряме – работим до 19:00. Да проверя ли друг час?")))
     reply = registry.handle_inbound(salon_id, "viber", "u10", "може ли в 18:30?")
     assert reply.startswith("В 18:30") and len(llm.calls) == 1
+
+
+def test_inactive_services_and_notes_reach_the_assistant(db, registry, salon_id, llm):
+    salon = db.get_salon(salon_id)
+    st = salon["settings"]
+    st["services"] = [{"name": "Мигли 3D", "duration": 120, "price": "45 €", "note": "включва сваляне", "active": True},
+                      {"name": "Вежди", "duration": 30, "price": "15 €", "note": "", "active": False}]
+    db.update_salon_settings(salon_id, st)
+    llm.add(
+        response(tool("find_free_slots", service="Вежди", date_from="2026-12-10", date_to="2026-12-10", time_of_day="any")),
+        response(text("В момента не предлагаме вежди.")),
+    )
+    registry.handle_inbound(salon_id, "viber", "u11", "вежди?")
+    system = llm.calls[0]["system"]
+    assert "- Мигли 3D: 120 мин, 45 €. включва сваляне" in system and "Вежди" not in system
+    assert llm.last_tool_results()[0]["is_error"] is True  # ausgeschaltete Leistung kann nicht gesucht werden
