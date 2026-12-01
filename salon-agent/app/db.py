@@ -167,7 +167,15 @@ class Database:
         if path != ":memory:":
             self.conn.execute("PRAGMA journal_mode = WAL")
         self.conn.executescript(SCHEMA)
+        self._migrate()
         self.fernet = fernet_from_secret(secret_key)
+
+    def _migrate(self) -> None:
+        """Ergänzt Spalten in älteren Datenbanken."""
+        cols = {r[1] for r in self.conn.execute("PRAGMA table_info(customers)").fetchall()}
+        if "offered" not in cols:
+            self.conn.execute("ALTER TABLE customers ADD COLUMN offered TEXT NOT NULL DEFAULT '[]'")
+            self.conn.commit()
 
     # --- Hilfsfunktionen ---------------------------------------------------
     def execute(self, sql: str, params: tuple | list = ()) -> sqlite3.Cursor:
@@ -324,7 +332,7 @@ class Database:
         return self.one("SELECT * FROM customers WHERE id = ? AND salon_id = ?", (customer_id, salon_id))
 
     def update_customer(self, customer_id: int, salon_id: int, **fields: Any) -> None:
-        allowed = {"name", "phone", "email", "ai_paused", "last_inbound_at"}
+        allowed = {"name", "phone", "email", "ai_paused", "last_inbound_at", "offered"}
         fields = {k: v for k, v in fields.items() if k in allowed}
         if not fields:
             return

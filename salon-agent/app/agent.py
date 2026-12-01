@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from datetime import date, datetime, timedelta
 from typing import Any, Protocol
 
@@ -13,6 +14,13 @@ from .slots import format_date_long_bg, format_dt_bg, format_hours_bg
 log = logging.getLogger(__name__)
 
 MAX_TOOL_ROUNDS = 8
+GUARD_RETRIES = 1
+TIME_RE = re.compile(r"\b([01]?\d|2[0-3])[:.]([0-5]\d)\b")
+
+
+def times_in(text: str) -> set[str]:
+    """Alle Uhrzeiten in einem Text, normalisiert auf 'H:MM' ('09.30' -> '9:30')."""
+    return {f"{int(h)}:{m}" for h, m in TIME_RE.findall(text or "")}
 HISTORY_LIMIT = 30
 FALLBACK_REPLY = ("Извинете, в момента имам техническо затруднение. "
                   "Колежка от салона ще ви отговори възможно най-скоро.")
@@ -139,6 +147,15 @@ class SalonAgent:
         if customer.get("email"):
             known.append(f"имейл: {customer['email']}")
         today = self.booking.now().astimezone(self.booking.tz).date()
+        offered = self.current_offer(customer)
+        if offered:
+            offer_txt = "\n".join(f"{o['n']}) {o['service']}: {o['label']} – start {o['start']}" for o in offered)
+            offer_block = f"""
+Последно предложени свободни часове (проверени в календара, използвай точно тези start стойности):
+{offer_txt}
+"""
+        else:
+            offer_block = ""
         return f"""Ти си виртуалната рецепционистка на салон „{s.get('name', self.salon['name'])}“.
 Пишеш с клиентки във {customer['channel']}. Отговаряй винаги на български, учтиво, топло и кратко
 (1–4 изречения, като в чат). Обръщай се с „вие“. Не използвай Markdown.
@@ -157,9 +174,15 @@ class SalonAgent:
 {services}
 
 Какво знаем за клиентката: {', '.join(known) if known else 'нищо'}.
-
+{offer_block}
 Правила:
 - Свободни часове вземай САМО с find_free_slots. Никога не измисляй час, цена или услуга.
+- Преди да назовеш който и да е свободен час, извикай find_free_slots в същия отговор и изчакай
+  резултата. Не пиши нищо за часове по памет или предположение.
+- Когато клиентката избере час от „Последно предложени свободни часове“ (по номер, ден или час),
+  използвай точно неговия start в book_appointment. Не търси отново.
+- Никога не казвай, че си сгрешила или си погледнала грешно. Ако час вече е зает, кажи, че току-що
+  е бил зает, и предложи нови часове от find_free_slots.
 - Предлагай най-много 3 часа наведнъж, с ден от седмицата и дата.
 - Преди book_appointment трябва да имаш избрана услуга, избран час, име и телефон.
   Ако нещо липсва, попитай. Имейл е по желание.
@@ -170,8 +193,11 @@ class SalonAgent:
 - Не обещавай отстъпки и не споделяй данни на други клиенти."""
 
     # --- Werkzeuge ---------------------------------------------------------
+    _customer: dict | None = None
+
     def run_tool(self, name: str, args: dict, customer: dict) -> tuple[str, bool]:
         """Gibt (Ergebnistext, is_error) zurück."""
+        self._customer = customer
         try:
             if name == "find_free_slots":
                 return self._tool_find(args), False
@@ -205,11 +231,25 @@ class SalonAgent:
             return json.dumps({"service": service["name"], "slots": [],
                                "note": "Няма свободни часове в този период. Предложи друг период."},
                               ensure_ascii=False)
+        items = [{"n": i, "service": service["name"], "start": s.isoformat(),
+                  "label": format_dt_bg(s, self.booking.tz)} for i, s in enumerate(slots, 1)]
+        if self._customer is not None:
+            self.db.update_customer(self._customer["id"], self.salon_id, offered=json.dumps(items, ensure_ascii=False))
+            self._customer["offered"] = json.dumps(items, ensure_ascii=False)
         return json.dumps({
             "service": service["name"],
             "duration_min": service["duration"],
-            "slots": [{"start": s.isoformat(), "label": format_dt_bg(s, self.booking.tz)} for s in slots],
+            "slots": [{"n": it["n"], "start": it["start"], "label": it["label"]} for it in items],
         }, ensure_ascii=False)
+
+    def current_offer(self, customer: dict) -> list[dict]:
+        """Zuletzt angebotene Zeiten, die noch in der Zukunft liegen."""
+        try:
+            items = json.loads(customer.get("offered") or "[]")
+        except ValueError:
+            return []
+        now = self.booking.now()
+        return [o for o in items if datetime.fromisoformat(o["start"]) > now]
 
     def _tool_book(self, args: dict, customer: dict) -> tuple[str, bool]:
         service = self._service_or_error(args["service"])
@@ -230,6 +270,8 @@ class SalonAgent:
         result = self.booking.book(fresh, service, start)
         if not result.ok:
             return f"Неуспешно: {result.message} Потърси нови часове с find_free_slots.", True
+        self.db.update_customer(customer["id"], self.salon_id, offered="[]")
+        customer["offered"] = "[]"
         return json.dumps({"booked": True, "service": service["name"],
                            "when": format_dt_bg(result.start, self.booking.tz),
                            "confirmation_sent": True}, ensure_ascii=False), False
@@ -276,6 +318,16 @@ class SalonAgent:
         if not messages:
             return ""
         system = self.system_prompt(customer)
+        # Erlaubte Uhrzeiten: Öffnungszeiten, Nachrichten der Kundin, letztes Angebot, Werkzeug-Ergebnisse
+        allowed: set[str] = set()
+        for hours in self.salon["settings"].get("opening_hours", {}).values():
+            if hours:
+                allowed |= times_in(" ".join(hours))
+        for m in messages:
+            if m["role"] == "user" and isinstance(m["content"], str):
+                allowed |= times_in(m["content"])
+        allowed |= times_in(" ".join(o["label"] for o in self.current_offer(customer)))
+        guard_left = GUARD_RETRIES
         for _ in range(MAX_TOOL_ROUNDS):
             try:
                 response = self.llm.create(system=system, tools=TOOLS, messages=messages)
@@ -292,6 +344,7 @@ class SalonAgent:
                     if getattr(block, "type", None) != "tool_use":
                         continue
                     text, is_error = self.run_tool(block.name, dict(block.input or {}), customer)
+                    allowed |= times_in(text)
                     results.append({"type": "tool_result", "tool_use_id": block.id,
                                     "content": text, "is_error": is_error})
                 messages.append({"role": "user", "content": results})
@@ -300,5 +353,25 @@ class SalonAgent:
                 messages.append({"role": "assistant", "content": content})
                 continue
             text = "\n".join(b.text for b in response.content if getattr(b, "type", None) == "text").strip()
+            invented = times_in(text) - allowed
+            if invented:
+                log.warning("Erfundene Uhrzeiten %s – Antwort wird neu erzeugt", invented)
+                if guard_left > 0:
+                    guard_left -= 1
+                    messages.append({"role": "assistant", "content": content})
+                    messages.append({"role": "user", "content": (
+                        "[Системна проверка, не е от клиентката] В отговора ти има часове, които не са "
+                        f"проверени в календара: {', '.join(sorted(invented))}. Извикай find_free_slots и "
+                        "отговори отново на клиентката само с върнатите часове. Не споменавай тази проверка.")})
+                    continue
+                return self._safe_reply(customer)
             return text or FALLBACK_REPLY
         return FALLBACK_REPLY
+
+    def _safe_reply(self, customer: dict) -> str:
+        """Antwort ohne KI, wenn das Modell trotz Prüfung Uhrzeiten erfindet."""
+        offer = self.current_offer(customer)[:3]
+        if offer:
+            lines = "\n".join(f"{o['n']}) {o['label']}" for o in offer)
+            return f"Ето свободните часове според календара:\n{lines}\nКой ви е удобен?"
+        return "Кой ден и по кое време ви е удобно? Ще проверя свободните часове в календара."

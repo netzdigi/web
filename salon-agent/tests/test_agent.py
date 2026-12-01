@@ -91,3 +91,57 @@ def test_history_is_passed_and_staff_messages_are_marked(db, registry, salon_id,
     assert msgs[0]["role"] == "user"
     assert "[служител от салона]" in msgs[1]["content"]
     assert msgs[-1] == {"role": "user", "content": "Благодаря!"}
+
+
+def test_offered_slots_are_remembered_for_next_message(db, registry, salon_id, llm):
+    llm.add(
+        response(tool("find_free_slots", service="Педикюр", date_from="2026-12-10", date_to="2026-12-10",
+                      time_of_day="any")),
+        response(text("В четвъртък имаме 09:00, 09:30 и 10:00. Кой час ви е удобен?")),
+    )
+    registry.handle_inbound(salon_id, "viber", "u7", "педикюр в четвъртък?")
+    llm.add(
+        response(tool("book_appointment", service="Педикюр", start="2026-12-10T09:30:00+02:00",
+                      name="Ана", phone="0888 000 111", email="")),
+        response(text("Готово! Записах ви за четвъртък в 9:30.")),
+    )
+    reply = registry.handle_inbound(salon_id, "viber", "u7", "Вторият. Ана, 0888 000 111")
+    second_system = llm.calls[2]["system"]
+    assert "Последно предложени свободни часове" in second_system
+    assert "2) Педикюр: чт, 10 декември, 09:30 – start 2026-12-10T09:30:00+02:00" in second_system
+    assert "find_free_slots" not in [c["messages"][-1].get("content", "") for c in llm.calls[2:3]]
+    assert reply.startswith("Готово")
+    c = db.get_or_create_customer(salon_id, "viber", "u7")
+    assert c["offered"] == "[]"  # nach der Buchung geleert
+
+
+def test_invented_time_triggers_check_and_new_answer(registry, salon_id, llm):
+    llm.add(
+        response(text("Имаме свободно в четвъртък в 13:15.")),  # ohne Kalender – erfunden
+        response(tool("find_free_slots", service="Педикюр", date_from="2026-12-10", date_to="2026-12-10",
+                      time_of_day="afternoon")),
+        response(text("В четвъртък имаме 12:00 и 12:30.")),
+    )
+    reply = registry.handle_inbound(salon_id, "viber", "u8", "педикюр в четвъртък следобед?")
+    assert reply == "В четвъртък имаме 12:00 и 12:30."
+    checks = [m["content"] for m in llm.calls[-1]["messages"] if isinstance(m["content"], str) and "Системна проверка" in m["content"]]
+    assert len(checks) == 1 and "13:15" in checks[0]
+    assert len(llm.calls) == 3
+
+
+def test_repeated_invention_falls_back_to_calendar_list(registry, salon_id, llm):
+    llm.add(
+        response(tool("find_free_slots", service="Педикюр", date_from="2026-12-10", date_to="2026-12-10",
+                      time_of_day="any")),
+        response(text("Имаме 13:15.")),
+        response(text("Имаме 13:45.")),
+    )
+    reply = registry.handle_inbound(salon_id, "viber", "u9", "педикюр в четвъртък?")
+    assert "13:15" not in reply and "13:45" not in reply
+    assert reply.startswith("Ето свободните часове според календара") and "09:00" in reply
+
+
+def test_customer_times_and_opening_hours_are_allowed(registry, salon_id, llm):
+    llm.add(response(text("В 18:30 вече затваряме – работим до 19:00. Да проверя ли друг час?")))
+    reply = registry.handle_inbound(salon_id, "viber", "u10", "може ли в 18:30?")
+    assert reply.startswith("В 18:30") and len(llm.calls) == 1
