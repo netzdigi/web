@@ -15,6 +15,7 @@ log = logging.getLogger(__name__)
 
 MAX_TOOL_ROUNDS = 8
 GUARD_RETRIES = 1
+EMAIL_RE = re.compile(r"[^@\s]+@[^@\s]+\.[A-Za-z]{2,}")
 TIME_RE = re.compile(r"\b([01]?\d|2[0-3])[:.]([0-5]\d)\b")
 
 
@@ -59,7 +60,8 @@ TOOLS: list[dict] = [
                 "start": {"type": "string", "description": "ISO време точно както е от find_free_slots"},
                 "name": {"type": "string", "description": "Име на клиентката"},
                 "phone": {"type": "string", "description": "Телефон на клиентката"},
-                "email": {"type": "string", "description": "Имейл, ако го е дала, иначе празно"},
+                "email": {"type": "string",
+                          "description": "Имейл за потвърждението. Празно само ако клиентката изрично не иска да даде имейл."},
             },
             "required": ["service", "start", "name", "phone", "email"],
             "additionalProperties": False,
@@ -189,8 +191,10 @@ class SalonAgent:
 - Никога не казвай, че си сгрешила или си погледнала грешно. Ако час вече е зает, кажи, че току-що
   е бил зает, и предложи нови часове от find_free_slots.
 - Предлагай най-много 3 часа наведнъж, с ден от седмицата и дата.
-- Преди book_appointment трябва да имаш избрана услуга, избран час, име и телефон.
-  Ако нещо липсва, попитай. Имейл е по желание.
+- Преди book_appointment трябва да имаш избрана услуга, избран час, име, телефон и имейл.
+  Ако нещо липсва, попитай. За имейла кажи, че там ще получи потвърждение с всички детайли
+  и часа за календара си. Ако клиентката не иска да даде имейл, запиши без него
+  (потвърждението ще е по SMS).
 - След успешно записване потвърди деня и часа и предложи да запазите и следващ час след около месец.
 - Отказ, преместване, оплакване, здравословен въпрос, специално желание или ако клиентката иска
   да говори с човек: извикай handoff_to_human и кажи, че колежка ще се свърже с нея скоро.
@@ -268,6 +272,8 @@ class SalonAgent:
         if start.tzinfo is None:
             start = start.replace(tzinfo=self.booking.tz)
         email = (args.get("email") or "").strip()
+        if email and not EMAIL_RE.fullmatch(email):
+            return "Имейлът изглежда невалиден. Помоли клиентката да го провери.", True
         self.db.update_customer(customer["id"], self.salon_id, name=name, phone=phone,
                                 **({"email": email} if email else {}))
         fresh = self.db.get_customer(customer["id"], self.salon_id)
@@ -279,7 +285,8 @@ class SalonAgent:
         customer["offered"] = "[]"
         return json.dumps({"booked": True, "service": service["name"],
                            "when": format_dt_bg(result.start, self.booking.tz),
-                           "confirmation_sent": True}, ensure_ascii=False), False
+                           "confirmation_email": fresh.get("email") or None,
+                           "confirmation_sms": bool(fresh.get("phone"))}, ensure_ascii=False), False
 
     def _tool_mine(self, customer: dict) -> str:
         rows = self.db.future_bookings(self.salon_id, customer["id"], self.booking.now())

@@ -10,6 +10,7 @@ import re
 import smtplib
 from dataclasses import dataclass, field
 from email.message import EmailMessage
+from email.utils import formataddr, parseaddr
 from typing import Protocol
 
 import httpx
@@ -37,7 +38,8 @@ class Sender(Protocol):
     def send_viber(self, token: str, receiver: str, text: str) -> tuple[bool, str]: ...
     def send_meta(self, page_token: str, recipient: str, text: str) -> tuple[bool, str]: ...
     def send_sms(self, sender_name: str, phone: str, text: str) -> tuple[bool, str]: ...
-    def send_email(self, to: str, subject: str, text: str) -> tuple[bool, str]: ...
+    def send_email(self, to: str, subject: str, text: str, html: str | None = None, ics: str | None = None,
+                   reply_to: str | None = None, from_name: str | None = None) -> tuple[bool, str]: ...
     def set_viber_webhook(self, token: str, url: str) -> tuple[bool, str]: ...
     def subscribe_meta_page(self, page_id: str, page_token: str) -> tuple[bool, str]: ...
 
@@ -64,8 +66,17 @@ class RecordingSender:
     def send_sms(self, sender_name, phone, text):
         return self._record("sms", to=phone, sender=sender_name, text=text)
 
-    def send_email(self, to, subject, text):
-        return self._record("email", to=to, subject=subject, text=text)
+    def send_email(self, to, subject, text, html=None, ics=None, reply_to=None, from_name=None):
+        data = {"to": to, "subject": subject, "text": text}
+        if html:
+            data["html"] = html
+        if ics:
+            data["ics"] = ics
+        if reply_to:
+            data["reply_to"] = reply_to
+        if from_name:
+            data["from_name"] = from_name
+        return self._record("email", **data)
 
     def set_viber_webhook(self, token, url):
         return self._record("viber_webhook", url=url)
@@ -167,14 +178,23 @@ class RealSender:
             log.exception("SMS-Versand fehlgeschlagen")
             return False, f"Twilio: {exc}"
 
-    def send_email(self, to, subject, text):
+    def send_email(self, to, subject, text, html=None, ics=None, reply_to=None, from_name=None):
         if not (self.s.smtp_host and to):
             return False, "имейл не е настроен"
         msg = EmailMessage()
-        msg["From"] = self.s.smtp_from or self.s.smtp_user
+        sender = self.s.smtp_from or self.s.smtp_user
+        if from_name:  # Absendername = Name des Studios, Adresse bleibt die der Plattform
+            sender = formataddr((from_name, parseaddr(sender)[1]))
+        msg["From"] = sender
         msg["To"] = to
         msg["Subject"] = subject
+        if reply_to:
+            msg["Reply-To"] = reply_to
         msg.set_content(text)
+        if html:
+            msg.add_alternative(html, subtype="html")
+        if ics:
+            msg.add_attachment(ics.encode("utf-8"), maintype="text", subtype="calendar", filename="chas.ics")
         try:
             with smtplib.SMTP(self.s.smtp_host, self.s.smtp_port, timeout=15) as smtp:
                 smtp.starttls()

@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 
 from .calendar_service import Calendar, busy_intervals
 from .db import Database, parse_iso, utcnow
+from .emails import confirmation_mail
 from .messaging import Sender, normalize_phone_bg
 from .slots import (closed_ranges, find_free_slots, format_dt_bg, is_closed, is_slot_free,
                     within_opening_hours)
@@ -128,7 +129,7 @@ class BookingService:
                                              start, end, event_id, source)
 
         self._schedule_followup(customer["id"], booking_id, end)
-        self.send_confirmations(customer, service["name"], start)
+        self.send_confirmations(customer, service, start, end, booking_id)
         self._notify_salon_new_booking(customer, service["name"], start)
         return BookingResult(True, "Записано", booking_id, start)
 
@@ -150,8 +151,11 @@ class BookingService:
                  f"тел. {s['phone']}" if s.get("phone") else ""]
         return ", ".join(p for p in parts if p)
 
-    def send_confirmations(self, customer: dict, service_name: str, start: datetime) -> None:
+    def send_confirmations(self, customer: dict, service: dict, start: datetime, end: datetime,
+                           booking_id: int | None = None) -> None:
         conf = self.settings.get("confirm_channels", {})
+        service_name = service["name"]
+        start, end = start.astimezone(self.tz), end.astimezone(self.tz)
         when = format_dt_bg(start, self.tz)
         text = f"Потвърждение: {service_name}, {when}. {self._salon_line()}"
         short = f"Записан час: {when}, {service_name}. {self.settings.get('name', '')}".strip()
@@ -161,11 +165,12 @@ class BookingService:
         if conf.get("sms", True) and customer.get("phone"):
             self._deliver(customer, "sms", "confirmation", customer["phone"], short)
         if conf.get("email", True) and customer.get("email"):
-            self._deliver(customer, "email", "confirmation", customer["email"], text,
-                          subject=f"Потвърждение за час – {self.settings.get('name', '')}")
+            mail = confirmation_mail(self.salon, customer, service, start, end, booking_id)
+            self._deliver(customer, "email", "confirmation", customer["email"], mail.text, subject=mail.subject,
+                          html=mail.html, ics=mail.ics)
 
     def _deliver(self, customer: dict | None, channel: str, kind: str, recipient: str,
-                 text: str, subject: str = "") -> bool:
+                 text: str, subject: str = "", html: str | None = None, ics: str | None = None) -> bool:
         if channel == "viber":
             ok, err = self.sender.send_viber(self.secrets.get("viber_token", ""), recipient, text)
         elif channel == "meta":
@@ -177,7 +182,10 @@ class BookingService:
             else:
                 ok, err = self.sender.send_sms(sender_name, recipient, text)
         elif channel == "email":
-            ok, err = self.sender.send_email(recipient, subject or self.settings.get("name", ""), text)
+            ok, err = self.sender.send_email(
+                recipient, subject or self.settings.get("name", ""), text, html=html, ics=ics,
+                reply_to=self.channels.get("notify_email") or None,
+                from_name=self.settings.get("name") or self.salon["name"])
         else:
             ok, err = False, f"непознат канал {channel}"
         self.db.log_delivery(self.salon_id, customer["id"] if customer else None, channel, kind,
