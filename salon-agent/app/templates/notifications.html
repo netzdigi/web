@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Известия</h1>
+<p class="hint" style="margin-bottom:16px">Нови часове и клиентки, които чакат вашия отговор. Как да ги получавате (имейл, SMS, браузър) – в <a href="/admin/channels">Интеграции</a>.</p>
+<div class="card">
+  {% for n in items %}
+    <a class="nrow{{ ' unread' if not n.read_at }}" href="{{ n.link or '#' }}">
+      <span class="tag {{ 'wait' if n.kind == 'handoff' else 'ai' }}">{{ 'чака вас' if n.kind == 'handoff' else 'нов час' }}</span>
+      <span><b>{{ n.title }}</b><small>{{ n.body }}</small></span>
+      <time>{{ n.created_at | bgdt(tz) }}</time>
+    </a>
+  {% else %}
+    <p class="hint">Още няма известия.</p>
+  {% endfor %}
+</div>
+<style>
+.nrow{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line);color:var(--ink);text-decoration:none}
+.nrow small{display:block;color:var(--muted)}
+.nrow time{color:var(--muted);font-size:13px;white-space:nowrap}
+.nrow.unread b::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#a32626;margin-right:8px;vertical-align:middle}
+@media(max-width:600px){.nrow{grid-template-columns:1fr}.nrow time{order:-1}}
+</style>
+{% endblock %}

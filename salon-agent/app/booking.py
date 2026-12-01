@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 
 from .calendar_service import Calendar, busy_intervals
 from .db import Database, parse_iso, utcnow
-from .emails import confirmation_mail
+from .emails import confirmation_mail, salon_notification_mail
 from .messaging import Sender, normalize_phone_bg
 from .slots import (closed_ranges, find_free_slots, format_dt_bg, is_closed, is_slot_free,
                     within_opening_hours)
@@ -36,7 +36,7 @@ class BookingResult:
 
 class BookingService:
     def __init__(self, db: Database, salon: dict, calendar: Calendar, sender: Sender,
-                 now: Callable[[], datetime] = utcnow):
+                 now: Callable[[], datetime] = utcnow, base_url: str = ""):
         self.db = db
         self.salon = salon
         self.salon_id = salon["id"]
@@ -46,6 +46,7 @@ class BookingService:
         self.calendar = calendar
         self.sender = sender
         self.now = now
+        self.base_url = base_url.rstrip("/")
         self.tz = ZoneInfo(self.settings.get("timezone") or "Europe/Sofia")
 
     # --- Leistungen ---------------------------------------------------------
@@ -130,7 +131,7 @@ class BookingService:
 
         self._schedule_followup(customer["id"], booking_id, end)
         self.send_confirmations(customer, service, start, end, booking_id)
-        self._notify_salon_new_booking(customer, service["name"], start)
+        self._notify_salon_new_booking(customer, service, start, end)
         return BookingResult(True, "Записано", booking_id, start)
 
     def _schedule_followup(self, customer_id: int, booking_id: int, end: datetime) -> None:
@@ -200,17 +201,37 @@ class BookingService:
             return self._deliver(customer, "meta", kind, customer["channel_user_id"], text)
         return True
 
-    def notify_salon(self, subject: str, text: str) -> None:
-        to = self.channels.get("notify_email", "")
-        if to:
-            self._deliver(None, "email", "notification", to, text, subject=subject)
+    def notify_salon(self, kind: str, title: str, rows: list[tuple[str, str]], link: str = "",
+                     sms: str = "") -> None:
+        """Benachrichtigt das Studio: immer im Admin, dazu E-Mail und/oder SMS je nach Einstellung.
 
-    def _notify_salon_new_booking(self, customer: dict, service_name: str, start: datetime) -> None:
+        kind: 'booking' (neuer Termin) oder 'handoff' (Kundin wartet auf Antwort)."""
+        ch = self.channels
+        body = " · ".join(v for _, v in rows if v)
+        self.db.add_notification(self.salon_id, kind, title, body, link)
+        if not ch.get(f"notify_on_{kind}", True):
+            return
+        url = f"{self.base_url}{link}" if link and self.base_url else ""
+        button = "Отвори разговора" if kind == "handoff" else "Виж в админ панела"
+        if ch.get("notify_email") and ch.get("notify_email_on", True):
+            text, html = salon_notification_mail(self.settings.get("name") or self.salon["name"], title, rows, url, button)
+            self._deliver(None, "email", "notification", ch["notify_email"], text, subject=title, html=html)
+        if ch.get("notify_phone") and ch.get("notify_sms", False) and sms:
+            self._deliver(None, "sms", "notification", ch["notify_phone"], sms)
+
+    def _notify_salon_new_booking(self, customer: dict, service: dict, start: datetime, end: datetime) -> None:
+        start, end = start.astimezone(self.tz), end.astimezone(self.tz)
+        who = customer.get("name") or "Клиентка"
+        when = format_dt_bg(start, self.tz)
+        channel = {"viber": "Viber", "facebook": "Facebook", "instagram": "Instagram"}.get(customer["channel"],
+                                                                                         customer["channel"])
         self.notify_salon(
-            f"Нов час: {format_dt_bg(start, self.tz)}",
-            f"Асистентката записа нов час.\n\n{service_name}\n{format_dt_bg(start, self.tz)}\n"
-            f"Клиент: {customer.get('name') or '-'}, {customer.get('phone') or '-'}\n"
-            f"Канал: {customer['channel']}",
+            "booking", f"Нов час: {who} · {when}",
+            [("Услуга", service["name"]), ("Кога", f"{when} – {end:%H:%M}"), ("Цена", service.get("price", "")),
+             ("Клиентка", who), ("Телефон", customer.get("phone", "")), ("Имейл", customer.get("email", "")),
+             ("Канал", channel)],
+            link=f"/admin/chats/{customer['id']}",
+            sms=f"Нов час: {who}, {service['name']}, {when}. Салон Асистент",
         )
 
     # --- Folgetermine -------------------------------------------------------

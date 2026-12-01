@@ -99,6 +99,17 @@ CREATE TABLE IF NOT EXISTS handoffs (
     created_at TEXT NOT NULL,
     resolved_at TEXT
 );
+CREATE TABLE IF NOT EXISTS notifications (
+    id INTEGER PRIMARY KEY,
+    salon_id INTEGER NOT NULL REFERENCES salons(id),
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL DEFAULT '',
+    link TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    read_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_notifications_salon ON notifications (salon_id, id);
 CREATE TABLE IF NOT EXISTS deliveries (
     id INTEGER PRIMARY KEY,
     salon_id INTEGER NOT NULL REFERENCES salons(id),
@@ -475,6 +486,28 @@ class Database:
             "UPDATE handoffs SET status = 'resolved', resolved_at = ? WHERE salon_id = ? AND customer_id = ? AND status = 'open'",
             (iso(utcnow()), salon_id, customer_id),
         )
+
+    # --- Benachrichtigungen für das Studio ---------------------------------
+    def add_notification(self, salon_id: int, kind: str, title: str, body: str = "", link: str = "") -> int:
+        cur = self.execute(
+            "INSERT INTO notifications (salon_id, kind, title, body, link, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (salon_id, kind, title, body, link, iso(utcnow())),
+        )
+        return cur.lastrowid
+
+    def notifications(self, salon_id: int, after_id: int = 0, limit: int = 50) -> list[dict]:
+        return self.all(
+            "SELECT * FROM notifications WHERE salon_id = ? AND id > ? ORDER BY id DESC LIMIT ?",
+            (salon_id, after_id, limit),
+        )
+
+    def unread_notifications(self, salon_id: int) -> int:
+        return self.one("SELECT COUNT(*) AS n FROM notifications WHERE salon_id = ? AND read_at IS NULL",
+                        (salon_id,))["n"]
+
+    def mark_notifications_read(self, salon_id: int) -> None:
+        self.execute("UPDATE notifications SET read_at = ? WHERE salon_id = ? AND read_at IS NULL",
+                     (iso(utcnow()), salon_id))
 
     # --- Versandprotokoll --------------------------------------------------
     def log_delivery(self, salon_id: int, customer_id: int | None, channel: str, kind: str,

@@ -300,10 +300,13 @@ class SalonAgent:
         reason = args.get("reason", "").strip() or "без причина"
         self.db.add_handoff(self.salon_id, customer["id"], reason)
         self.db.update_customer(customer["id"], self.salon_id, ai_paused=1)
+        who = customer.get("name") or "Клиентка"
         self.booking.notify_salon(
-            "Клиентка чака отговор",
-            f"Асистентката предаде разговор на вас.\n\nКлиентка: {customer.get('name') or '-'} "
-            f"({customer['channel']})\nПричина: {reason}\n\nОтговорете от админ панела → Разговори.",
+            "handoff", f"{who} чака вашия отговор",
+            [("Причина", reason), ("Клиентка", who), ("Телефон", customer.get("phone", "")),
+             ("Канал", customer["channel"])],
+            link=f"/admin/chats/{customer['id']}",
+            sms=f"{who} чака отговор: {reason[:60]}. Салон Асистент",
         )
         return "Предадено на салона. Асистентката е на пауза за тази клиентка."
 

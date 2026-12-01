@@ -11,6 +11,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from .db import iso, parse_iso, utcnow
+from .messaging import normalize_phone_bg
 from .slots import WEEKDAY_KEYS, WEEKDAYS_BG, format_dt_bg
 
 router = APIRouter(prefix="/admin")
@@ -110,8 +111,12 @@ def render(request: Request, name: str, active: str = "", **context) -> HTMLResp
         from zoneinfo import ZoneInfo
 
         tenant_tz = ZoneInfo(salon["settings"].get("timezone") or "Europe/Sofia")
+    notif = None
+    if salon:
+        latest = _db(request).notifications(salon["id"], limit=1)
+        notif = {"unread": _db(request).unread_notifications(salon["id"]), "last_id": latest[0]["id"] if latest else 0}
     return templates.TemplateResponse(request, name, {
-        "user": user, "salon": salon, "active": active, "tz": tenant_tz,
+        "user": user, "salon": salon, "active": active, "tz": tenant_tz, "notif": notif,
         "csrf": csrf_token(request), "flash": request.session.pop("flash", None), **context,
     })
 
@@ -287,6 +292,35 @@ async def test_chat(request: Request):
     elif text:
         _registry(request).handle_inbound(sid, "test", f"admin-{user['id']}", text)
     return _redirect(f"/admin/chats/{customer['id']}")
+
+
+# --- Benachrichtigungen --------------------------------------------------------
+
+@router.get("/notifications", response_class=HTMLResponse)
+def notifications_page(request: Request):
+    _, sid = ctx(request)
+    items = _db(request).notifications(sid, limit=100)
+    page = render(request, "notifications.html", "notifications", items=items)
+    _db(request).mark_notifications_read(sid)
+    return page
+
+
+@router.post("/notifications/read")
+async def notifications_read(request: Request):
+    await form_checked(request)
+    _, sid = ctx(request)
+    _db(request).mark_notifications_read(sid)
+    return _redirect(str(request.headers.get("referer") or "/admin"))
+
+
+@router.get("/api/notifications")
+def notifications_api(request: Request, after: int = 0):
+    """Für das Live-Pop-up im Admin: neue Meldungen seit `after` und Zahl der ungelesenen."""
+    _, sid = ctx(request)
+    db = _db(request)
+    items = [{"id": n["id"], "kind": n["kind"], "title": n["title"], "body": n["body"], "link": n["link"]}
+             for n in reversed(db.notifications(sid, after_id=after, limit=20))]
+    return {"unread": db.unread_notifications(sid), "items": items}
 
 
 # --- Kundinnen --------------------------------------------------------------
@@ -500,6 +534,14 @@ async def channels_save(request: Request):
         return _redirect("/admin/channels")
     if "calendar_id" in channels:
         channels["calendar_via"] = "service" if channels["calendar_id"] else ""
+    if form.get("notify_prefs") == "1":
+        phone = str(form.get("notify_phone", "")).strip()
+        if phone and not normalize_phone_bg(phone):
+            flash(request, "Невалиден телефон за SMS известия.", "error")
+            return _redirect("/admin/channels")
+        channels["notify_phone"] = phone
+        for key in ("notify_on_booking", "notify_on_handoff", "notify_email_on", "notify_sms"):
+            channels[key] = form.get(key) == "1"
     secrets_in = {k: str(form.get(k, "")).strip() for k in ("viber_token", "meta_page_token") if k in form}
     db = _db(request)
     if channels.get("meta_page_id") or channels.get("meta_ig_id"):

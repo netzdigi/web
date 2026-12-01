@@ -73,12 +73,22 @@
 
   <section class="card ic">
     <header><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3.5 6.5l8.5 6 8.5-6"/></svg></span>
-      <div><h2>Имейл</h2><p>Известия към салона</p></div>
-      {% if ch.notify_email %}<span class="tag ok">настроен</span>{% else %}<span class="tag err">не е настроен</span>{% endif %}</header>
-    <form method="post" action="/admin/channels"><input type="hidden" name="csrf" value="{{ csrf }}">
-      <label for="notify_email">Имейл за нови часове и предадени разговори</label>
-      <input id="notify_email" type="email" name="notify_email" value="{{ ch.notify_email or '' }}" placeholder="salon@example.bg">
-      <div class="acts"><button class="sec">Запази</button></div></form>
+      <div><h2>Известия към салона</h2><p>Когато някой запише час или ви чака</p></div>
+      {% if ch.notify_email or ch.notify_phone %}<span class="tag ok">включени</span>{% else %}<span class="tag">само в панела</span>{% endif %}</header>
+    <form method="post" action="/admin/channels"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="notify_prefs" value="1">
+      <fieldset class="chk"><legend>Кога</legend>
+        <label><input type="checkbox" name="notify_on_booking" value="1" {{ 'checked' if ch.get('notify_on_booking', true) }}> при нов час</label>
+        <label><input type="checkbox" name="notify_on_handoff" value="1" {{ 'checked' if ch.get('notify_on_handoff', true) }}> когато клиентка чака ваш отговор</label></fieldset>
+      <fieldset class="chk"><legend>Как</legend>
+        <label><input type="checkbox" checked disabled> в панела (камбанка и изскачащо известие)</label>
+        <label><input type="checkbox" name="notify_email_on" value="1" {{ 'checked' if ch.get('notify_email_on', true) }}> по имейл</label>
+        <label><input type="checkbox" name="notify_sms" value="1" {{ 'checked' if ch.get('notify_sms', false) }}> по SMS на телефона ми</label></fieldset>
+      <div class="row">
+        <div><label for="notify_email">Имейл</label><input id="notify_email" type="email" name="notify_email" value="{{ ch.notify_email or '' }}" placeholder="salon@example.bg"></div>
+        <div><label for="notify_phone">Телефон за SMS</label><input id="notify_phone" type="tel" name="notify_phone" value="{{ ch.notify_phone or '' }}" placeholder="0888 123 456"></div>
+      </div>
+      <div class="acts"><button class="sec">Запази</button><button type="button" class="sec" id="browser-notif">Известия в браузъра</button></div>
+      <p class="hint" id="browser-notif-msg"></p></form>
   </section>
 </div>
 
@@ -113,5 +123,7 @@
 .acts{display:flex;gap:8px;flex-wrap:wrap}
 .btn-s{display:inline-flex;align-items:center;padding:10px 16px;border-radius:8px;border:1px solid var(--accent);color:var(--accent);background:#fff;text-decoration:none;font-weight:600;min-height:44px}
 details summary{cursor:pointer;color:var(--muted);font-size:14px;padding:6px 0}
+.chk{border:0;padding:0;margin:0 0 6px}.chk legend{font-weight:600;margin-bottom:4px}
+.chk label{display:flex;gap:8px;align-items:center;font-weight:400;margin:6px 0}.chk input{width:18px;height:18px}
 </style>
 {% endblock %}
