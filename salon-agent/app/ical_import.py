@@ -25,7 +25,7 @@ from .calendar_service import Event
 log = logging.getLogger(__name__)
 
 MAX_BYTES = 5 * 1024 * 1024
-TTL_SECONDS = 10 * 60
+TTL_SECONDS = 5 * 60
 
 
 class ICalError(Exception):
@@ -201,6 +201,7 @@ class ICalFetcher:
         self.clock = clock
         self._cache: dict[str, tuple[float, str]] = {}
         self.errors: dict[str, str] = {}
+        self.synced: dict[str, float] = {}  # letzte erfolgreiche Abfrage (Unix-Zeit) – für die Anzeige
         self._lock = threading.Lock()
 
     def download(self, url: str) -> str:
@@ -238,6 +239,7 @@ class ICalFetcher:
         with self._lock:
             self._cache[url] = (now, body)
         self.errors.pop(url, None)
+        self.synced[url] = time.time()
         return body
 
     def events(self, url: str, tz: ZoneInfo, start: datetime, end: datetime) -> list[Event]:

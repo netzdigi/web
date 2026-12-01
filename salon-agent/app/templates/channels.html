@@ -13,11 +13,19 @@
     {% if internal %}
     <p class="st">Асистентката записва всеки час автоматично. Отворете <a href="/admin/calendar">Календар</a>, за да добавяте, местите и блокирате време.</p>
     {% if feeds %}
-    <p class="hint">Абонирайте се от телефона (iPhone: Настройки → Календар → Акаунти → Добави абониран календар; Google/Android и Outlook: „Добави от URL“). Линкът е таен – не го споделяйте.</p>
-    {% for label, url in feeds %}
-    <label for="feed{{ loop.index }}">{{ label }}</label>
-    <div class="copy"><input id="feed{{ loop.index }}" type="text" readonly value="{{ url }}" onclick="this.select()"><button type="button" class="sec" onclick="navigator.clipboard.writeText(this.previousElementSibling.value);this.textContent='Копирано'">Копирай</button></div>
+    <h3 class="sub">Часовете на салона в iPhone – автоматично</h3>
+    <p class="hint">Отворете тази страница на iPhone и докоснете бутона → „Абониране“. Всеки нов, преместен или отказан час се появява сам (на всеки 5 мин.).</p>
+    {% for label, url, webcal in feeds %}
+    <div class="feed">
+      <span>{{ label }}</span>
+      <a class="btn-s" href="{{ webcal }}">Добави в iPhone</a>
+      <button type="button" class="link" onclick="navigator.clipboard.writeText('{{ url }}');this.textContent='Копирано'">Копирай линка</button>
+    </div>
     {% endfor %}
+    <form method="post" action="/admin/channels/ical/send" class="send"><input type="hidden" name="csrf" value="{{ csrf }}">
+      {% if feeds|length > 1 %}<select name="staff" aria-label="Кой календар"><option value="all">Всички часове</option>{% for m in team %}<option value="{{ m.id }}">{{ m.name }}</option>{% endfor %}</select>{% endif %}
+      <button class="sec">Изпрати линка на имейла ми</button></form>
+    <p class="hint">На компютър? Изпратете си линка и го отворете на телефона.</p>
     {% endif %}
     {% else %}
     <p class="st">В момента се използва Google Calendar.</p>
@@ -32,7 +40,7 @@
     {% for l in links %}
     <div class="lnk">
       <div><b>{{ l.label }}</b>{% if l.staff_name %} · само за {{ l.staff_name }}{% else %} · за целия салон{% endif %}
-        <small>{{ l.short }}{% if l.error %} · <span class="bad">{{ l.error }}</span>{% endif %}</small></div>
+        <small>{{ l.short }}{% if l.ago and not l.error %} · {{ l.ago }}{% endif %}{% if l.error %} · <span class="bad">{{ l.error }}</span>{% endif %}</small></div>
       <form method="post" action="/admin/channels/ical/remove"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ l.id }}"><button class="link">Премахни</button></form>
     </div>
     {% endfor %}
@@ -49,7 +57,7 @@
           <div><label for="ical-label">Име</label><input id="ical-label" type="text" name="label" placeholder="напр. Моят iPhone"></div>
           {% if team %}<div><label for="ical-staff">Чий е календарът?</label><select id="ical-staff" name="staff_id"><option value="">целия салон</option>{% for m in team %}<option value="{{ m.id }}">{{ m.name }}</option>{% endfor %}</select></div>{% endif %}
         </div>
-        <p class="hint">Работи и с Google Calendar („Таен адрес във формат iCal“) и Outlook („Публикуване на календар“ → ICS). Приложението само чете – нищо не се променя в телефона. Обновява се на всеки 10 минути.</p>
+        <p class="hint">Работи и с Google Calendar („Таен адрес във формат iCal“) и Outlook („Публикуване на календар“ → ICS). Приложението само чете – нищо не се променя в телефона. Синхронизира се автоматично на всеки 5 минути.</p>
         <p><button>Свържи</button></p>
       </form>
     </details>
@@ -166,6 +174,7 @@
 </div>
 <style>
 .lnk{display:flex;justify-content:space-between;gap:10px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px}.lnk small{display:block;color:var(--muted);font-size:12px}.lnk .bad{color:#b00020}.lnk form{margin:0}
+.sub{font-size:15px;margin:14px 0 4px}.feed{display:flex;gap:10px;align-items:center;flex-wrap:wrap;border:1px solid var(--line);border-radius:12px;padding:8px 12px;margin-bottom:8px}.feed span{flex:1;font-weight:600}.send{display:flex;gap:8px;flex-wrap:wrap;margin:4px 0}.send select{width:auto}
 .steps{margin:8px 0 12px;padding-left:20px;line-height:1.6}
 .copy{display:flex;gap:8px;margin-bottom:8px}.copy input{flex:1;min-width:0;font-size:13px}
 .intg{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:16px;margin-bottom:16px}

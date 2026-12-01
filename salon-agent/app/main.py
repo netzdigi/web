@@ -55,6 +55,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
             from apscheduler.schedulers.background import BackgroundScheduler
 
             scheduler = BackgroundScheduler(timezone="UTC")
+            scheduler.add_job(registry.sync_external_calendars, "interval", minutes=5,
+                              id="ical-sync", max_instances=1, coalesce=True)
             scheduler.add_job(registry.run_due_followups, "interval", minutes=5,
                               id="followups", max_instances=1, coalesce=True)
             scheduler.start()

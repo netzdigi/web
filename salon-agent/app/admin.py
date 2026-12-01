@@ -819,9 +819,19 @@ def channels_page(request: Request):
     feeds = [(label, f"{base}/ical/{ical_token(key, sid, staff_id)}.ics") for label, staff_id in
              [("Всички часове", "all")] + [(m["name"], m["id"]) for m in team]] if base else []
     reg = _registry(request)
-    links = [{**l, "error": reg.ical.errors.get(normalize_ical(l["url"]), ""),
+    import time as _time
+
+    def _ago(url):
+        t = reg.ical.synced.get(normalize_ical(url))
+        if not t:
+            return ""
+        mins = int((_time.time() - t) // 60)
+        return "синхронизиран току-що" if mins < 1 else f"синхронизиран преди {mins} мин."
+
+    links = [{**l, "error": reg.ical.errors.get(normalize_ical(l["url"]), ""), "ago": _ago(l["url"]),
               "short": _short_url(l["url"]), "staff_name": next((m["name"] for m in team if m["id"] == l.get("staff_id")), "")}
              for l in salon["channels"].get("ext_calendars", []) or []]
+    feeds = [(label, url, "webcal://" + url.split("://", 1)[1]) for label, url in feeds]
     return render(request, "channels.html", "channels", feeds=feeds, links=links, team=team,
                   viber_webhook=f"{base}/webhook/viber/{salon['slug']}",
                   meta_webhook=f"{base}/webhook/meta", oauth=_oauth(request),
@@ -1041,6 +1051,31 @@ async def ical_add(request: Request):
     reg.ical.text(url, force=True)
     flash(request, f"„{label}“ е свързан. Асистентката няма да предлага часовете, в които сте заети "
                    f"({len(upcoming)} събития в следващите 60 дни).")
+    return _redirect("/admin/channels#ical")
+
+
+@router.post("/channels/ical/send")
+async def ical_send(request: Request):
+    """Schickt den Abo-Link an die eigene E-Mail – auf dem iPhone antippen, fertig."""
+    from .booking import ical_token
+    from .emails import salon_notification_mail
+
+    form = await form_checked(request)
+    user, sid = ctx(request)
+    salon = _db(request).get_salon(sid)
+    settings = request.app.state.settings
+    team = {m["id"]: m["name"] for m in salon["settings"].get("staff", []) if m.get("active", True)}
+    staff_id = str(form.get("staff", "all"))
+    staff_id = staff_id if staff_id in team else "all"
+    https = f"{settings.base_url}/ical/{ical_token(settings.app_secret_key, sid, staff_id)}.ics"
+    webcal = "webcal://" + https.split("://", 1)[1]
+    who = team.get(staff_id, "всички часове")
+    subject = f"Календар за iPhone – {who}"
+    text, html_body = salon_notification_mail(salon["name"], subject,
+                                   [("Как", "Отворете този имейл на iPhone и докоснете бутона. После „Абониране“ → „Добави“."),
+                                    ("Android / Outlook", https)], webcal, "Добави в календара на iPhone")
+    _registry(request).get(sid).booking.sender.send_email(user["email"], subject, text, html_body)
+    flash(request, f"Изпратихме линка на {user['email']}. Отворете имейла на iPhone и докоснете бутона.")
     return _redirect("/admin/channels#ical")
 
 

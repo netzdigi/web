@@ -21,7 +21,7 @@ Mit gesetztem `ANTHROPIC_API_KEY` antwortet die KI im Demo-Modus echt, sonst mit
 Den Agenten im Terminal testen: `python -m app.cli chat` (braucht `ANTHROPIC_API_KEY`).
 Qualitätstest mit dem echten Modell (30 Gesprächs-Szenarien, Bericht in `eval/report.md`):
 `ANTHROPIC_API_KEY=sk-ant-... python -m eval.run_eval`
-Tests: `python -m pytest -q tests` (108 Tests).
+Tests: `python -m pytest -q tests` (110 Tests).
 
 Im Admin unter **Разговори** gibt es außerdem einen **Test-Chat**: Das Studio schreibt als Kundin und sieht,
 wie die KI antwortet (es wird nichts verschickt, Buchungen landen aber im Kalender).
@@ -41,7 +41,7 @@ genau einem Studio, und jede Admin-Abfrage filtert nach dem Studio der eingelogg
 | Seite | Inhalt |
 |---|---|
 | **Начало** (Übersicht) | Einrichtungs-Checkliste, Zahlen der letzten 30 Tage, heutige Termine, offene Übergaben |
-| **Календар** | Eingebauter Wochenkalender: neue Termine, verschieben (Kundin wird informiert), absagen, Zeit blockieren, Filter pro Mitarbeiterin. Termine der KI landen automatisch hier. iCal-Abo-Link fürs Handy/Outlook unter „Интеграции“. Umgekehrt: iPhone-/iCloud-Kalender per Link einbinden („Публичен календар“) – diese Zeiten vergibt die KI nicht (nur lesen, alle 10 Min.) |
+| **Календар** | Eingebauter Wochenkalender: neue Termine, verschieben (Kundin wird informiert), absagen, Zeit blockieren, Filter pro Mitarbeiterin. Termine der KI landen automatisch hier. iCal-Abo-Link fürs Handy/Outlook unter „Интеграции“. Umgekehrt: iPhone-/iCloud-Kalender per Link einbinden („Публичен календар“) – diese Zeiten vergibt die KI nicht (nur lesen, Hintergrund-Sync alle 5 Min.; Abo aufs iPhone per Antippen oder per E-Mail-Link) |
 | **Часове** (Termine) | Termine aus Google Calendar für 1/7/14/30 Tage, markiert ob von der KI oder von Hand |
 | **Разговори** (Chats) | Alle Unterhaltungen; Filter „wartet auf Sie“. Im Chat: selbst antworten, KI pausieren/aktivieren, Übergabe als erledigt markieren |
 | **Екип** (Team) | Mitarbeiterinnen mit Funktion, Leistungen, Arbeitstagen und optional eigenem Google Kalender. Die KI bucht parallel bei der passenden freien Person und nennt sie |
@@ -133,5 +133,5 @@ app/db.py             Datenbank (Studios, Benutzer, Kundinnen, Chats, Übergaben
 app/demo.py           Demo-Server mit Beispieldaten
 app/cli.py            Hilfsbefehle
 salon.yaml            Vorlage für Leistungen/Öffnungszeiten neuer Studios
-tests/                108 automatische Tests
+tests/                110 automatische Tests
 ```

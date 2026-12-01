@@ -228,3 +228,26 @@ def test_admin_connects_iphone_calendar(client, db, salon_id):
     assert "Зъболекар" in cal and "ev-ext" in cal
     client.post("/admin/channels/ical/remove", data={"csrf": csrf(client), "id": links[0]["id"]})
     assert db.get_salon(salon_id)["channels"]["ext_calendars"] == []
+
+
+def test_background_sync_refreshes_all_linked_calendars(db, registry, salon_id):
+    web = FakeWeb()
+    registry.ical = fetcher(web)
+    link(db, salon_id)
+    assert registry.sync_external_calendars() == 1
+    assert registry.sync_external_calendars() == 1
+    assert len(web.calls) == 2  # jede Runde holt frisch
+    assert registry.ical.synced
+
+
+def test_iphone_one_tap_subscribe_and_email(client, db, salon_id, sender):
+    db.update_salon_channels(salon_id, {"calendar_id": ""}, {})
+    page = client.get("/admin/channels").text
+    assert 'href="webcal://test.example/ical/' in page and "Добави в iPhone" in page
+    sender.sent.clear()
+    client.post("/admin/channels/ical/send", data={"csrf": csrf(client), "staff": "all"})
+    mail = [m for m in sender.sent if m["channel"] == "email"][0]
+    assert mail["to"] == "owner@bella.bg" and "webcal://test.example/ical/" in mail["html"]
+    feed = re.search(r'href="webcal://test\.example(/ical/[^"]+)"', page).group(1)
+    body = client.get(feed).text
+    assert "REFRESH-INTERVAL;VALUE=DURATION:PT5M" in body

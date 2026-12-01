@@ -139,7 +139,7 @@ def make_ics_feed(name: str, events: list, tz_name: str = "Europe/Sofia") -> str
     now = datetime.now(timezone.utc).strftime(fmt)
     lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Salon Asistent//BG", "CALSCALE:GREGORIAN",
              "METHOD:PUBLISH", f"X-WR-CALNAME:{_ics_escape(name)}", f"X-WR-TIMEZONE:{tz_name}",
-             "REFRESH-INTERVAL;VALUE=DURATION:PT15M", "X-PUBLISHED-TTL:PT15M"]
+             "REFRESH-INTERVAL;VALUE=DURATION:PT5M", "X-PUBLISHED-TTL:PT5M"]
     for e in events:
         lines += ["BEGIN:VEVENT", f"UID:{_ics_escape(str(e.id))}@salon-asistent", f"DTSTAMP:{now}",
                   f"DTSTART:{e.start.astimezone(timezone.utc).strftime(fmt)}",

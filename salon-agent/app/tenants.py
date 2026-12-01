@@ -100,6 +100,18 @@ class Registry:
                 out.append(e)
         return out
 
+    def sync_external_calendars(self) -> int:
+        """Läuft alle 5 Min. im Hintergrund: holt alle eingebundenen Kalender neu,
+        damit die Assistentin immer den aktuellen Stand hat (und Fehler sichtbar werden)."""
+        n = 0
+        for salon in self.db.list_salons():
+            if not salon["active"]:
+                continue
+            for link in salon["channels"].get("ext_calendars", []) or []:
+                if self.ical.text(link["url"], force=True) is not None:
+                    n += 1
+        return n
+
     def _customer_lock(self, salon_id: int, customer_id: int) -> threading.Lock:
         with self._lock:
             return self._customer_locks.setdefault((salon_id, customer_id), threading.Lock())
