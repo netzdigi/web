@@ -68,7 +68,8 @@ class BookingResult:
 class BookingService:
     def __init__(self, db: Database, salon: dict, calendar: Calendar, sender: Sender,
                  now: Callable[[], datetime] = utcnow, base_url: str = "",
-                 calendar_resolver: Callable[[str], Calendar] | None = None, link_secret: str = ""):
+                 calendar_resolver: Callable[[str], Calendar] | None = None, link_secret: str = "",
+                 external: Callable[[datetime, datetime], list] | None = None):
         self.db = db
         self.salon = salon
         self.salon_id = salon["id"]
@@ -82,6 +83,8 @@ class BookingService:
         self.tz = ZoneInfo(self.settings.get("timezone") or "Europe/Sofia")
         self._resolve_calendar = calendar_resolver or (lambda cal_id: self.calendar)
         self.link_secret = link_secret
+        # Termine aus eingebundenen Kalendern (iPhone/iCloud-Link …), nur lesen
+        self._external = external or (lambda start, end: [])
 
     # --- Leistungen ---------------------------------------------------------
     @property
@@ -141,11 +144,22 @@ class BookingService:
         named = [m for m in self.staff if m["name"].lower() in title]
         return not named or any(m["id"] == member["id"] for m in named)
 
+    def external_events(self, start: datetime, end: datetime, member: dict | None = None) -> list:
+        """Eingebundene Kalender: ohne Zuordnung blockieren sie alle, sonst nur diese Mitarbeiterin."""
+        try:
+            events = self._external(start, end)
+        except Exception:  # noqa: BLE001 – ein fremder Kalender darf das Buchen nie verhindern
+            log.exception("Externer Kalender")
+            return []
+        return [e for e in events if member is None or not e.private.get("staff_id")
+                or e.private["staff_id"] == member["id"]]
+
     def _busy(self, start: datetime, end: datetime, member: dict | None = None) -> list[tuple[datetime, datetime]]:
+        ext = busy_intervals(self.external_events(start, end, member))
         if member and member.get("calendar_id"):
-            return busy_intervals(self.staff_calendar(member).list_events(start, end))
+            return busy_intervals(self.staff_calendar(member).list_events(start, end)) + ext
         events = [e for e in self.calendar.list_events(start, end) if self._blocks(e, member)]
-        return busy_intervals(events)
+        return busy_intervals(events) + ext
 
     def _hours_for(self, member: dict | None) -> dict:
         hours = self.settings.get("opening_hours", {})
@@ -440,6 +454,7 @@ class BookingService:
         with _BOOKING_LOCKS[self.salon_id]:
             busy = [(e.start, e.end) for e in cal.list_events(new_start - timedelta(hours=12), new_end + timedelta(hours=12))
                     if e.id != event_id and not e.transparent and self._blocks(e, member)]
+            busy += busy_intervals(self.external_events(new_start - timedelta(hours=12), new_end + timedelta(hours=12), member))
             if not is_slot_free(new_start, int((new_end - new_start).total_seconds() // 60), busy):
                 return BookingResult(False, "По това време вече има час.")
             cal.update_event(event_id, new_start, new_end)

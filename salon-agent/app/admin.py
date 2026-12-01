@@ -294,18 +294,21 @@ def calendar_page(request: Request, start: str = "", staff: str = "all"):
     names = {m["id"]: m["name"] for m in team}
     error = ""
     try:
-        events = _all_events(tenant, w_start, w_end)
+        events = _all_events(tenant, w_start, w_end) + [e for e in tenant.booking.external_events(w_start, w_end) if not e.transparent]
     except Exception as exc:  # noqa: BLE001
         events, error = [], f"Календарът не отговаря ({exc.__class__.__name__})."
     member = next((m for m in team if m["id"] == staff), None)
     if member:
         events = [e for e in events if (e.private or {}).get("staff_id") == member["id"]
+                  or ((e.private or {}).get("source") == "external" and not e.private.get("staff_id"))
                   or (not (e.private or {}).get("staff_id") and tenant.booking._blocks(e, member))]
     hours = tenant.salon["settings"].get("opening_hours", {})
     opens = [int(h[0][:2]) for h in hours.values() if h] or [9]
     closes = [int(h[1][:2]) + (1 if h[1][3:] != "00" else 0) for h in hours.values() if h] or [19]
     first, last = min(opens), max(closes)
     for e in events:
+        if (e.private or {}).get("all_day"):
+            continue
         ls, le = e.start.astimezone(tz), e.end.astimezone(tz)
         first, last = min(first, ls.hour), max(last, le.hour + (1 if le.minute else 0))
     span = max(1, last - first) * 60
@@ -316,11 +319,20 @@ def calendar_page(request: Request, start: str = "", staff: str = "all"):
         day = (ls.date() - monday).days
         if not 0 <= day < 7:
             continue
+        if (e.private or {}).get("all_day") or le.date() > ls.date():
+            # ganztägig/mehrtägig (z. B. Urlaub im iPhone): ganze Spalte pro Tag
+            d0 = max(ls.date(), monday)
+            while d0 < min(le.date() + (timedelta(days=1) if le.time() > datetime.min.time() else timedelta(0)), monday + timedelta(days=7)):
+                cells.append({"id": e.id, "day": (d0 - monday).days, "top": 0, "height": 100, "title": e.summary,
+                              "time": "цял ден", "staff": names.get((e.private or {}).get("staff_id", ""), ""),
+                              "color": "#8c8c8c", "kind": "ext" if (e.private or {}).get("source") == "external" else "block"})
+                d0 += timedelta(days=1)
+            continue
         top = ((ls.hour - first) * 60 + ls.minute) / span * 100
         height = max(2.5, (le - ls).total_seconds() / 60 / span * 100)
         sid_ = (e.private or {}).get("staff_id", "")
         src = (e.private or {}).get("source", "")
-        kind = "block" if src == "block" else "ai" if (e.id in by_event and by_event[e.id]["source"] == "ai") or src == "salon-agent" else "manual"
+        kind = "ext" if src == "external" else "block" if src == "block" else "ai" if (e.id in by_event and by_event[e.id]["source"] == "ai") or src == "salon-agent" else "manual"
         cells.append({"id": e.id, "day": day, "top": round(top, 2), "height": round(height, 2), "title": e.summary,
                       "time": f"{ls:%H:%M}–{le:%H:%M}", "staff": names.get(sid_, ""), "color": colors.get(sid_, "#0a0a0a"),
                       "kind": kind})
@@ -353,6 +365,7 @@ def calendar_page(request: Request, start: str = "", staff: str = "all"):
     return render(request, "calendar.html", "calendar", cells=cells, days=days, first=first, last=last,
                   monday=monday, prev=(monday - timedelta(days=7)).isoformat(), next=(monday + timedelta(days=7)).isoformat(),
                   team=team, colors=colors, staff=staff, error=error,
+                  has_ext=any(c["kind"] == "ext" for c in cells),
                   services=tenant.booking.services, internal=not tenant.salon["channels"].get("calendar_id")
                   or tenant.salon["channels"].get("calendar_id", "").startswith("internal"))
 
@@ -805,7 +818,11 @@ def channels_page(request: Request):
     team = [m for m in salon["settings"].get("staff", []) if m.get("active", True)]
     feeds = [(label, f"{base}/ical/{ical_token(key, sid, staff_id)}.ics") for label, staff_id in
              [("Всички часове", "all")] + [(m["name"], m["id"]) for m in team]] if base else []
-    return render(request, "channels.html", "channels", feeds=feeds,
+    reg = _registry(request)
+    links = [{**l, "error": reg.ical.errors.get(normalize_ical(l["url"]), ""),
+              "short": _short_url(l["url"]), "staff_name": next((m["name"] for m in team if m["id"] == l.get("staff_id")), "")}
+             for l in salon["channels"].get("ext_calendars", []) or []]
+    return render(request, "channels.html", "channels", feeds=feeds, links=links, team=team,
                   viber_webhook=f"{base}/webhook/viber/{salon['slug']}",
                   meta_webhook=f"{base}/webhook/meta", oauth=_oauth(request),
                   deliveries=_db(request).deliveries(sid))
@@ -971,6 +988,71 @@ async def google_disconnect(request: Request):
     _registry(request).reset_calendar(sid)
     flash(request, "Google Calendar е прекъснат. Часовете вече се записват във вградения календар.")
     return _redirect("/admin/channels")
+
+
+def normalize_ical(url: str) -> str:
+    from .ical_import import ICalError, normalize_url
+
+    try:
+        return normalize_url(url)
+    except ICalError:
+        return url
+
+
+def _short_url(url: str) -> str:
+    from urllib.parse import urlsplit
+
+    p = urlsplit(url)
+    return f"{p.hostname or ''}/…{p.path[-6:]}"
+
+
+@router.post("/channels/ical/add")
+async def ical_add(request: Request):
+    """Fremden Kalender per Link einbinden (iPhone „Публичен календар“, Google, Outlook)."""
+    from datetime import timedelta as _td
+
+    from .ical_import import ICalError, normalize_url, parse_ics
+
+    form = await form_checked(request)
+    _, sid = ctx(request)
+    db, reg = _db(request), _registry(request)
+    salon = db.get_salon(sid)
+    links = list(salon["channels"].get("ext_calendars", []) or [])
+    if len(links) >= 10:
+        flash(request, "Най-много 10 свързани календара.", "error")
+        return _redirect("/admin/channels#ical")
+    try:
+        url = normalize_url(str(form.get("url", "")))
+        if any(normalize_ical(l["url"]) == url for l in links):
+            raise ICalError("Този календар вече е свързан.")
+        text = reg.ical.download(url)
+    except ICalError as exc:
+        flash(request, str(exc), "error")
+        return _redirect("/admin/channels#ical")
+    staff_ids = {m["id"] for m in salon["settings"].get("staff", [])}
+    staff_id = str(form.get("staff_id", ""))
+    staff_id = staff_id if staff_id in staff_ids else ""
+    label = str(form.get("label", "")).strip()[:40] or "iPhone календар"
+    tenant = reg.get(sid)
+    now = tenant.booking.now()
+    upcoming = [e for e in parse_ics(text, tenant.booking.tz, now, now + _td(days=60)) if not e.transparent]
+    links.append({"id": secrets.token_hex(4), "url": url, "staff_id": staff_id, "label": label})
+    db.update_salon_channels(sid, {"ext_calendars": links})
+    reg.ical.text(url, force=True)
+    flash(request, f"„{label}“ е свързан. Асистентката няма да предлага часовете, в които сте заети "
+                   f"({len(upcoming)} събития в следващите 60 дни).")
+    return _redirect("/admin/channels#ical")
+
+
+@router.post("/channels/ical/remove")
+async def ical_remove(request: Request):
+    form = await form_checked(request)
+    _, sid = ctx(request)
+    db = _db(request)
+    links = [l for l in db.get_salon(sid)["channels"].get("ext_calendars", []) or [] if l["id"] != form.get("id")]
+    db.update_salon_channels(sid, {"ext_calendars": links})
+    flash(request, "Календарът е премахнат.")
+    return _redirect("/admin/channels#ical")
 
 
 @router.post("/channels/calendar/internal")

@@ -12,6 +12,7 @@ from .booking import BookingService
 from .calendar_service import Calendar, DbCalendar, GoogleCalendar, MemoryCalendar
 from .config import Settings
 from .db import Database, utcnow
+from .ical_import import ICalFetcher
 from .messaging import Sender
 
 log = logging.getLogger(__name__)
@@ -42,6 +43,7 @@ class Registry:
         self.now = now
         self.calendar_factory = calendar_factory or self._default_calendar
         self._calendars: dict[tuple[int, str], Calendar] = {}
+        self.ical = ICalFetcher()  # eingebundene Kalender-Links (iPhone/iCloud …)
         self._lock = threading.Lock()
         # Pro Kundin nur eine KI-Antwort gleichzeitig (Viber/Meta schicken manchmal schnell hintereinander)
         self._customer_locks: dict[tuple[int, int], threading.Lock] = {}
@@ -82,9 +84,21 @@ class Registry:
 
         booking = BookingService(self.db, salon, calendar, self.sender, now=self.now,
                                  base_url=self.settings.base_url, calendar_resolver=resolve,
-                                 link_secret=self.settings.app_secret_key)
+                                 link_secret=self.settings.app_secret_key,
+                                 external=lambda start, end: self.external_events(salon, start, end))
         agent = SalonAgent(self.db, salon, booking, self.llm)
         return Tenant(salon, calendar, booking, agent)
+
+    def external_events(self, salon: dict, start: datetime, end: datetime) -> list:
+        from zoneinfo import ZoneInfo
+
+        tz = ZoneInfo(salon["settings"].get("timezone") or "Europe/Sofia")
+        out = []
+        for link in salon["channels"].get("ext_calendars", []) or []:
+            for e in self.ical.events(link["url"], tz, start, end):
+                e.private.update(staff_id=link.get("staff_id", ""), label=link.get("label", ""))
+                out.append(e)
+        return out
 
     def _customer_lock(self, salon_id: int, customer_id: int) -> threading.Lock:
         with self._lock:

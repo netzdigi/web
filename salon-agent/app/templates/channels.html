@@ -25,6 +25,36 @@
     <p class="hint">Съществуващите часове остават в Google; новите ще се записват тук.</p>
     {% endif %}
   </section>
+  <section class="card ic" id="ical">
+    <header><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg></span>
+      <div><h2>iPhone календар</h2><p>Заетите часове от телефона се пазят свободни</p></div>
+      {% if links %}<span class="tag ok">{{ links|length }} свързан{{ 'и' if links|length > 1 }}</span>{% else %}<span class="tag">по желание</span>{% endif %}</header>
+    {% for l in links %}
+    <div class="lnk">
+      <div><b>{{ l.label }}</b>{% if l.staff_name %} · само за {{ l.staff_name }}{% else %} · за целия салон{% endif %}
+        <small>{{ l.short }}{% if l.error %} · <span class="bad">{{ l.error }}</span>{% endif %}</small></div>
+      <form method="post" action="/admin/channels/ical/remove"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ l.id }}"><button class="link">Премахни</button></form>
+    </div>
+    {% endfor %}
+    <details {{ 'open' if not links }}><summary>{{ 'Добави още един календар' if links else 'Как да го свържа (1 минута)' }}</summary>
+      <ol class="steps">
+        <li>На iPhone отворете <b>Календар</b> → долу <b>Календари</b>.</li>
+        <li>Докоснете <b>ⓘ</b> до вашия календар и включете <b>„Публичен календар“</b> (Public Calendar).</li>
+        <li>Докоснете <b>„Сподели връзка…“</b> → <b>Копирай</b> и поставете линка тук.</li>
+      </ol>
+      <form method="post" action="/admin/channels/ical/add"><input type="hidden" name="csrf" value="{{ csrf }}">
+        <label for="ical-url">Линк на календара</label>
+        <input id="ical-url" type="text" name="url" required placeholder="webcal://p123-caldav.icloud.com/published/2/…" autocomplete="off">
+        <div class="row">
+          <div><label for="ical-label">Име</label><input id="ical-label" type="text" name="label" placeholder="напр. Моят iPhone"></div>
+          {% if team %}<div><label for="ical-staff">Чий е календарът?</label><select id="ical-staff" name="staff_id"><option value="">целия салон</option>{% for m in team %}<option value="{{ m.id }}">{{ m.name }}</option>{% endfor %}</select></div>{% endif %}
+        </div>
+        <p class="hint">Работи и с Google Calendar („Таен адрес във формат iCal“) и Outlook („Публикуване на календар“ → ICS). Приложението само чете – нищо не се променя в телефона. Обновява се на всеки 10 минути.</p>
+        <p><button>Свържи</button></p>
+      </form>
+    </details>
+  </section>
+
   <section class="card ic">
     <header><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg></span>
       <div><h2>Google Calendar</h2><p>Свободни часове и записване</p></div>
@@ -135,6 +165,8 @@
   {% else %}<p class="hint">Още няма изпратени съобщения.</p>{% endif %}
 </div>
 <style>
+.lnk{display:flex;justify-content:space-between;gap:10px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px}.lnk small{display:block;color:var(--muted);font-size:12px}.lnk .bad{color:#b00020}.lnk form{margin:0}
+.steps{margin:8px 0 12px;padding-left:20px;line-height:1.6}
 .copy{display:flex;gap:8px;margin-bottom:8px}.copy input{flex:1;min-width:0;font-size:13px}
 .intg{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:16px;margin-bottom:16px}
 .ic{margin:0;display:flex;flex-direction:column;gap:10px}
