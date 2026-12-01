@@ -42,6 +42,11 @@ CREATE TABLE IF NOT EXISTS users (
     locked_until TEXT,
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS memberships (
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    salon_id INTEGER NOT NULL REFERENCES salons(id),
+    PRIMARY KEY (user_id, salon_id)
+);
 CREATE TABLE IF NOT EXISTS customers (
     id INTEGER PRIMARY KEY,
     salon_id INTEGER NOT NULL REFERENCES salons(id),
@@ -186,7 +191,15 @@ class Database:
         cols = {r[1] for r in self.conn.execute("PRAGMA table_info(customers)").fetchall()}
         if "offered" not in cols:
             self.conn.execute("ALTER TABLE customers ADD COLUMN offered TEXT NOT NULL DEFAULT '[]'")
-            self.conn.commit()
+        ucols = {r[1] for r in self.conn.execute("PRAGMA table_info(users)").fetchall()}
+        if "name" not in ucols:
+            self.conn.execute("ALTER TABLE users ADD COLUMN name TEXT NOT NULL DEFAULT ''")
+        if "active" not in ucols:
+            self.conn.execute("ALTER TABLE users ADD COLUMN active INTEGER NOT NULL DEFAULT 1")
+        # Früher hatte ein Benutzer genau ein Studio (users.salon_id) – in Zugriffe übernehmen
+        self.conn.execute("INSERT OR IGNORE INTO memberships (user_id, salon_id) "
+                          "SELECT id, salon_id FROM users WHERE salon_id IS NOT NULL")
+        self.conn.commit()
 
     # --- Hilfsfunktionen ---------------------------------------------------
     def execute(self, sql: str, params: tuple | list = ()) -> sqlite3.Cursor:
@@ -289,12 +302,51 @@ class Database:
         self.execute("UPDATE salons SET active = ? WHERE id = ?", (int(active), salon_id))
 
     # --- Benutzer ----------------------------------------------------------
-    def create_user(self, email: str, password: str, role: str, salon_id: int | None = None) -> int:
+    def create_user(self, email: str, password: str, role: str, salon_id: int | None = None,
+                    name: str = "", salon_ids: list[int] | None = None) -> int:
+        ids = list(salon_ids or ([salon_id] if salon_id else []))
         cur = self.execute(
-            "INSERT INTO users (email, password_hash, role, salon_id, created_at) VALUES (?, ?, ?, ?, ?)",
-            (email.strip().lower(), hash_password(password), role, salon_id, iso(utcnow())),
+            "INSERT INTO users (email, password_hash, role, salon_id, name, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (email.strip().lower(), hash_password(password), role, ids[0] if ids else None, name.strip(), iso(utcnow())),
         )
+        if ids:
+            self.set_memberships(cur.lastrowid, ids)
         return cur.lastrowid
+
+    # --- Zugriffe Benutzer <-> Studios -------------------------------------
+    def user_salon_ids(self, user_id: int) -> list[int]:
+        return [r["salon_id"] for r in self.all(
+            "SELECT m.salon_id FROM memberships m JOIN salons s ON s.id = m.salon_id WHERE m.user_id = ? ORDER BY s.name",
+            (user_id,))]
+
+    def set_memberships(self, user_id: int, salon_ids: list[int]) -> None:
+        with self._lock:
+            self.conn.execute("DELETE FROM memberships WHERE user_id = ?", (user_id,))
+            self.conn.executemany("INSERT OR IGNORE INTO memberships (user_id, salon_id) VALUES (?, ?)",
+                                  [(user_id, sid) for sid in salon_ids])
+            self.conn.execute("UPDATE users SET salon_id = ? WHERE id = ?", (salon_ids[0] if salon_ids else None, user_id))
+            self.conn.commit()
+
+    def add_membership(self, user_id: int, salon_id: int) -> None:
+        self.execute("INSERT OR IGNORE INTO memberships (user_id, salon_id) VALUES (?, ?)", (user_id, salon_id))
+
+    def list_users(self) -> list[dict]:
+        users = self.all("SELECT id, email, name, role, active, created_at, locked_until FROM users ORDER BY role DESC, email")
+        names = {s["id"]: s["name"] for s in self.all("SELECT id, name FROM salons")}
+        for u in users:
+            u["salon_ids"] = self.user_salon_ids(u["id"])
+            u["salon_names"] = [names[i] for i in u["salon_ids"] if i in names]
+        return users
+
+    def update_user(self, user_id: int, **fields) -> None:
+        allowed = {"name", "role", "active"}
+        fields = {k: v for k, v in fields.items() if k in allowed}
+        if fields:
+            sets = ", ".join(f"{k} = ?" for k in fields)
+            self.execute(f"UPDATE users SET {sets} WHERE id = ?", (*fields.values(), user_id))
+
+    def count_active_superadmins(self) -> int:
+        return self.one("SELECT COUNT(*) AS n FROM users WHERE role = 'superadmin' AND active = 1")["n"]
 
     def get_user(self, user_id: int) -> dict | None:
         return self.one("SELECT * FROM users WHERE id = ?", (user_id,))
@@ -303,17 +355,21 @@ class Database:
         return self.one("SELECT * FROM users WHERE email = ?", (email.strip().lower(),))
 
     def users_for_salon(self, salon_id: int) -> list[dict]:
-        return self.all("SELECT id, email FROM users WHERE salon_id = ?", (salon_id,))
+        return self.all("SELECT u.id, u.email, u.name, u.active FROM users u JOIN memberships m ON m.user_id = u.id "
+                        "WHERE m.salon_id = ? ORDER BY u.email", (salon_id,))
 
     def set_password(self, user_id: int, password: str) -> None:
         self.execute("UPDATE users SET password_hash = ? WHERE id = ?", (hash_password(password), user_id))
 
     def authenticate(self, email: str, password: str) -> tuple[dict | None, str]:
-        """Gibt (user, fehler) zurück. Fehler: '' | 'invalid' | 'locked'."""
+        """Gibt (user, fehler) zurück. Fehler: '' | 'invalid' | 'locked' | 'inactive'."""
         user = self.get_user_by_email(email)
         if not user:
             verify_password(password, hash_password("x"))  # gleiche Laufzeit
             return None, "invalid"
+        if not user.get("active", 1):
+            verify_password(password, hash_password("x"))
+            return None, "inactive"
         locked = parse_iso(user["locked_until"])
         if locked and locked > utcnow():
             return None, "locked"

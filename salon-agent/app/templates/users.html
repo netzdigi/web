@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Профили</h1>
+<p class="hint" style="margin-bottom:16px">Създавайте профили и решавайте до кои салони има достъп всеки от тях. Главните администратори виждат всички салони.</p>
+
+{% if new_secret %}
+<div class="card secret" role="status">
+  <h2>Данни за вход – запишете ги сега</h2>
+  <p>Паролата се показва само веднъж. Изпратете я на човека по сигурен път – той може да я смени в „Профил“.</p>
+  <p class="cred"><span>Имейл</span><b>{{ new_secret.email }}</b></p>
+  <p class="cred"><span>Парола</span><b>{{ new_secret.password }}</b></p>
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>Нов профил</h2>
+  <form method="post" action="/admin/users">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="row">
+      <div><label for="n-email">Имейл</label><input id="n-email" type="email" name="email" required></div>
+      <div><label for="n-name">Име</label><input id="n-name" type="text" name="name" placeholder="напр. Мария Петрова"></div>
+      <div><label for="n-role">Роля</label><select id="n-role" name="role"><option value="salon">Салон (само избраните салони)</option><option value="superadmin">Главен администратор (всички салони)</option></select></div>
+    </div>
+    <fieldset class="salons"><legend>Достъп до салони</legend>
+      {% for s in salons %}<label><input type="checkbox" name="salon_ids" value="{{ s.id }}"> {{ s.name }}{% if not s.active %} <span class="tag err">спрян</span>{% endif %}</label>{% endfor %}
+    </fieldset>
+    <p class="hint">Паролата се създава автоматично и се показва веднъж след създаването.</p>
+    <p><button>Създай профил</button></p>
+  </form>
+</div>
+
+<div class="card scroll">
+  <h2>Всички профили</h2>
+  {% for u in users %}
+  <details class="urow">
+    <summary>
+      <span><b>{{ u.name or u.email }}</b>{% if u.name %}<small>{{ u.email }}</small>{% endif %}</span>
+      <span>{% if u.role == 'superadmin' %}<span class="tag ai">главен администратор</span>{% else %}{{ u.salon_names | join(", ") or "без салон" }}{% endif %}</span>
+      <span>{% if u.active %}<span class="tag ok">активен</span>{% else %}<span class="tag err">спрян</span>{% endif %}{% if u.id == user.id %} <span class="tag">вие</span>{% endif %}</span>
+    </summary>
+    <form method="post" action="/admin/users/{{ u.id }}" class="uedit">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <div class="row">
+        <div><label for="name-{{ u.id }}">Име</label><input id="name-{{ u.id }}" type="text" name="name" value="{{ u.name }}"></div>
+        <div><label for="role-{{ u.id }}">Роля</label><select id="role-{{ u.id }}" name="role"><option value="salon" {{ 'selected' if u.role == 'salon' }}>Салон</option><option value="superadmin" {{ 'selected' if u.role == 'superadmin' }}>Главен администратор</option></select></div>
+      </div>
+      <fieldset class="salons"><legend>Достъп до салони</legend>
+        {% for s in salons %}<label><input type="checkbox" name="salon_ids" value="{{ s.id }}" {{ 'checked' if s.id in u.salon_ids }}> {{ s.name }}</label>{% endfor %}
+      </fieldset>
+      <div class="acts">
+        <button name="action" value="save">Запази</button>
+        <button class="sec" name="action" value="reset">Нова парола</button>
+        {% if u.active %}<button class="sec" name="action" value="deactivate" {{ 'disabled' if u.id == user.id }}>Спри профила</button>
+        {% else %}<button class="sec" name="action" value="activate">Активирай</button>{% endif %}
+      </div>
+    </form>
+  </details>
+  {% endfor %}
+</div>
+<style>
+.secret{border:2px solid var(--ink)}
+.cred{display:flex;gap:12px;align-items:baseline;margin:6px 0}.cred span{width:70px;color:var(--muted);font-size:14px}.cred b{font-family:ui-monospace,Menlo,monospace;font-size:17px;user-select:all}
+.salons{border:0;padding:0;margin:12px 0}.salons legend{font-weight:600;margin-bottom:6px}
+.salons label{display:inline-flex;gap:8px;align-items:center;font-weight:400;margin:4px 16px 4px 0}.salons input{width:18px;height:18px}
+.urow{border-bottom:1px solid var(--line)}
+.urow summary{display:grid;grid-template-columns:1.2fr 1.4fr auto;gap:12px;align-items:center;padding:12px 0;cursor:pointer;list-style:none}
+.urow summary small{display:block;color:var(--muted)}
+.uedit{padding:4px 0 16px}
+.acts{display:flex;gap:8px;flex-wrap:wrap}
+select{width:100%;padding:10px;border:1px solid #c9ced8;border-radius:8px;font:inherit;background:#fff}
+@media(max-width:700px){.urow summary{grid-template-columns:1fr}}
+</style>
+{% endblock %}

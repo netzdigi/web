@@ -21,7 +21,7 @@ Mit gesetztem `ANTHROPIC_API_KEY` antwortet die KI im Demo-Modus echt, sonst mit
 Den Agenten im Terminal testen: `python -m app.cli chat` (braucht `ANTHROPIC_API_KEY`).
 Qualitätstest mit dem echten Modell (30 Gesprächs-Szenarien, Bericht in `eval/report.md`):
 `ANTHROPIC_API_KEY=sk-ant-... python -m eval.run_eval`
-Tests: `python -m pytest -q tests` (70 Tests).
+Tests: `python -m pytest -q tests` (77 Tests).
 
 Im Admin unter **Разговори** gibt es außerdem einen **Test-Chat**: Das Studio schreibt als Kundin und sieht,
 wie die KI antwortet (es wird nichts verschickt, Buchungen landen aber im Kalender).
@@ -76,6 +76,10 @@ der letzten Nachricht der Kundin möglich (Meta-Regel); die Seite zeigt das an.
      (Schritt für Schritt: `ANLEITUNG-FACEBOOK-INSTAGRAM.md`)
    - SMS-Absendername (max. 11 Zeichen, vorher bei Twilio für Bulgarien prüfen)
 
+**Erste Zugänge anlegen:** `python -m app.cli setup DEINE@EMAIL --name "Dein Name"` legt deinen Hauptaccount
+(Hersteller, sieht alle Salons) und einen „Тест Салон“ mit Test-Login an und zeigt die Passwörter einmal an.
+Weitere Profile und Zugriffe verwaltest du danach im Admin unter **Профили**.
+
 Alternativ per Kommandozeile: `python -m app.cli create-superadmin EMAIL`, `python -m app.cli run-followups`,
 `python -m app.cli import-salon salon.yaml INHABERIN@EMAIL` (`salon.yaml` ist auch die Vorlage
 für die Beispiel-Leistungen neuer Studios).
@@ -125,5 +129,5 @@ app/db.py             Datenbank (Studios, Benutzer, Kundinnen, Chats, Übergaben
 app/demo.py           Demo-Server mit Beispieldaten
 app/cli.py            Hilfsbefehle
 salon.yaml            Vorlage für Leistungen/Öffnungszeiten neuer Studios
-tests/                70 automatische Tests
+tests/                77 automatische Tests
 ```

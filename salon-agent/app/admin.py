@@ -54,22 +54,40 @@ def _registry(request: Request):
 
 def current_user(request: Request) -> dict | None:
     uid = request.session.get("uid")
-    return _db(request).get_user(uid) if uid else None
+    user = _db(request).get_user(uid) if uid else None
+    return user if user and user.get("active", 1) else None
+
+
+def allowed_salons(request: Request, user: dict) -> list[int]:
+    """Studios, die ein Benutzer sehen darf (Super-Admin: alle; sonst nur aktive mit Zugriff)."""
+    db = _db(request)
+    if user["role"] == "superadmin":
+        return [s["id"] for s in db.list_salons()]
+    return [sid for sid in db.user_salon_ids(user["id"]) if (s := db.get_salon(sid)) and s["active"]]
+
+
+def current_salon_id(request: Request, user: dict) -> int | None:
+    acting = request.session.get("acting_salon")
+    allowed = allowed_salons(request, user)
+    if acting in allowed:
+        return acting
+    if user["role"] == "salon" and allowed:
+        return allowed[0]
+    return None
 
 
 def ctx(request: Request, need_salon: bool = True) -> tuple[dict, int | None]:
-    """(user, salon_id). Studio-Benutzer sehen nur ihr Studio; der Super-Admin das gewählte."""
+    """(user, salon_id). Benutzer sehen nur Studios, auf die sie Zugriff haben; der Super-Admin alle."""
     user = current_user(request)
     if not user:
+        request.session.clear()
         raise _go("/admin/login")
-    if user["role"] == "salon":
-        salon_id = user["salon_id"]
-    else:
-        salon_id = request.session.get("acting_salon")
-        if salon_id and not _db(request).get_salon(salon_id):
-            salon_id = None
+    salon_id = current_salon_id(request, user)
     if need_salon and not salon_id:
-        raise _go("/admin/salons")
+        if user["role"] == "superadmin":
+            raise _go("/admin/salons")
+        request.session.clear()
+        raise _go("/admin/login")
     return user, salon_id
 
 
@@ -102,10 +120,12 @@ def flash(request: Request, text: str, kind: str = "ok") -> None:
 
 def render(request: Request, name: str, active: str = "", **context) -> HTMLResponse:
     user = current_user(request)
-    salon = None
+    salon, my_salons = None, []
     if user:
-        sid = user["salon_id"] if user["role"] == "salon" else request.session.get("acting_salon")
+        sid = current_salon_id(request, user)
         salon = _db(request).get_salon(sid) if sid else None
+        if user["role"] == "salon":
+            my_salons = [_db(request).get_salon(i) for i in allowed_salons(request, user)]
     tenant_tz = None
     if salon:
         from zoneinfo import ZoneInfo
@@ -116,7 +136,7 @@ def render(request: Request, name: str, active: str = "", **context) -> HTMLResp
         latest = _db(request).notifications(salon["id"], limit=1)
         notif = {"unread": _db(request).unread_notifications(salon["id"]), "last_id": latest[0]["id"] if latest else 0}
     return templates.TemplateResponse(request, name, {
-        "user": user, "salon": salon, "active": active, "tz": tenant_tz, "notif": notif,
+        "user": user, "salon": salon, "active": active, "tz": tenant_tz, "notif": notif, "my_salons": my_salons,
         "csrf": csrf_token(request), "flash": request.session.pop("flash", None), **context,
     })
 
@@ -133,18 +153,30 @@ async def login(request: Request):
     form = await form_checked(request)
     user, error = _db(request).authenticate(str(form.get("email", "")), str(form.get("password", "")))
     if not user:
-        msg = ("Твърде много опити. Опитайте отново след 10 минути." if error == "locked"
-               else "Грешен имейл или парола.")
+        msg = {"locked": "Твърде много опити. Опитайте отново след 10 минути.",
+               "inactive": "Този профил е спрян. Свържете се с администратора."}.get(error, "Грешен имейл или парола.")
         flash(request, msg, "error")
         return _redirect("/admin/login")
-    if user["role"] == "salon":
-        salon = _db(request).get_salon(user["salon_id"])
-        if not salon or not salon["active"]:
-            flash(request, "Профилът на салона е спрян. Свържете се с нас.", "error")
-            return _redirect("/admin/login")
+    if user["role"] == "salon" and not allowed_salons(request, user):
+        flash(request, "Профилът ви още няма достъп до активен салон. Свържете се с нас.", "error")
+        return _redirect("/admin/login")
     request.session.clear()
     request.session["uid"] = user["id"]
     return _redirect("/admin" if user["role"] == "salon" else "/admin/salons")
+
+
+@router.post("/switch-salon")
+async def switch_salon(request: Request):
+    form = await form_checked(request)
+    user, _ = ctx(request, need_salon=False)
+    try:
+        sid = int(str(form.get("salon_id", "")))
+    except ValueError:
+        sid = 0
+    if sid not in allowed_salons(request, user):
+        raise HTTPException(status_code=403)
+    request.session["acting_salon"] = sid
+    return _redirect("/admin")
 
 
 @router.post("/logout")
@@ -832,7 +864,7 @@ def salons(request: Request):
     rows = []
     for s in db.list_salons():
         owner = db.users_for_salon(s["id"])
-        rows.append({**s, "owners": ", ".join(u["email"] for u in owner)})
+        rows.append({**s, "owners": ", ".join(u["email"] for u in owner) or "–"})
     return render(request, "salons.html", "salons", salons=rows)
 
 
@@ -845,20 +877,119 @@ async def salons_create(request: Request):
     slug = str(form.get("slug", "")).strip().lower()
     email = str(form.get("email", "")).strip().lower()
     password = str(form.get("password", ""))
-    if not name or not SLUG.match(slug) or "@" not in email or len(password) < 10:
+    existing = db.get_user_by_email(email) if "@" in email else None
+    if not name or not SLUG.match(slug) or "@" not in email or (not existing and len(password) < 10):
         flash(request, "Попълнете име, адрес (малки латински букви, цифри, тире), имейл и парола (мин. 10 знака).", "error")
         return _redirect("/admin/salons")
-    if db.get_salon_by_slug(slug) or db.get_user_by_email(email):
-        flash(request, "Този адрес или имейл вече съществува.", "error")
+    if db.get_salon_by_slug(slug):
+        flash(request, "Този адрес вече съществува.", "error")
         return _redirect("/admin/salons")
     from .cli import default_salon_settings
 
     settings = default_salon_settings()
     settings["name"] = name
     sid = db.create_salon(slug, name, settings)
-    db.create_user(email, password, "salon", sid)
-    flash(request, f"Салонът „{name}“ е създаден.")
+    if existing:
+        db.add_membership(existing["id"], sid)
+        flash(request, f"Салонът „{name}“ е създаден. {email} получи достъп.")
+    else:
+        db.create_user(email, password, "salon", sid)
+        flash(request, f"Салонът „{name}“ е създаден заедно с профил {email}.")
     return _redirect("/admin/salons")
+
+
+# --- Profile (nur Super-Admin) -------------------------------------------------
+
+def _new_password() -> str:
+    alphabet = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    return "-".join("".join(secrets.choice(alphabet) for _ in range(4)) for _ in range(3))
+
+
+def _salon_ids_from(form, db) -> list[int]:
+    valid = {s["id"] for s in db.list_salons()}
+    out = []
+    for v in form.getlist("salon_ids"):
+        try:
+            if int(v) in valid:
+                out.append(int(v))
+        except ValueError:
+            pass
+    return out
+
+
+@router.get("/users", response_class=HTMLResponse)
+def users_page(request: Request):
+    require_superadmin(request)
+    db = _db(request)
+    return render(request, "users.html", "users", users=db.list_users(), salons=db.list_salons(),
+                  new_secret=request.session.pop("new_secret", None))
+
+
+@router.post("/users")
+async def users_create(request: Request):
+    form = await form_checked(request)
+    me = require_superadmin(request)
+    db = _db(request)
+    email = str(form.get("email", "")).strip().lower()
+    name = str(form.get("name", "")).strip()[:80]
+    role = "superadmin" if form.get("role") == "superadmin" else "salon"
+    salon_ids = _salon_ids_from(form, db)
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[A-Za-z]{2,}", email):
+        flash(request, "Въведете валиден имейл.", "error")
+        return _redirect("/admin/users")
+    if db.get_user_by_email(email):
+        flash(request, "Профил с този имейл вече съществува.", "error")
+        return _redirect("/admin/users")
+    if role == "salon" and not salon_ids:
+        flash(request, "Изберете поне един салон за този профил.", "error")
+        return _redirect("/admin/users")
+    password = _new_password()
+    db.create_user(email, password, role, name=name, salon_ids=salon_ids if role == "salon" else [])
+    request.session["new_secret"] = {"email": email, "password": password}
+    flash(request, f"Профилът {email} е създаден.")
+    return _redirect("/admin/users")
+
+
+@router.post("/users/{uid}")
+async def users_update(request: Request, uid: int):
+    form = await form_checked(request)
+    me = require_superadmin(request)
+    db = _db(request)
+    user = db.get_user(uid)
+    if not user:
+        raise HTTPException(status_code=404)
+    action = str(form.get("action", "save"))
+    if action == "reset":
+        password = _new_password()
+        db.set_password(uid, password)
+        db.execute("UPDATE users SET failed_logins = 0, locked_until = NULL WHERE id = ?", (uid,))
+        request.session["new_secret"] = {"email": user["email"], "password": password}
+        flash(request, f"Нова парола за {user['email']}.")
+        return _redirect("/admin/users")
+    if action in ("deactivate", "activate"):
+        active = action == "activate"
+        if not active and uid == me["id"]:
+            flash(request, "Не можете да спрете собствения си профил.", "error")
+            return _redirect("/admin/users")
+        if not active and user["role"] == "superadmin" and db.count_active_superadmins() <= 1:
+            flash(request, "Трябва да остане поне един активен главен администратор.", "error")
+            return _redirect("/admin/users")
+        db.update_user(uid, active=int(active))
+        flash(request, f"{user['email']} е {'активиран' if active else 'спрян'}.")
+        return _redirect("/admin/users")
+    role = "superadmin" if form.get("role") == "superadmin" else "salon"
+    salon_ids = _salon_ids_from(form, db)
+    if user["role"] == "superadmin" and role != "superadmin" and \
+            (uid == me["id"] or db.count_active_superadmins() <= 1):
+        flash(request, "Не можете да премахнете правата на този главен администратор.", "error")
+        return _redirect("/admin/users")
+    if role == "salon" and not salon_ids:
+        flash(request, "Изберете поне един салон.", "error")
+        return _redirect("/admin/users")
+    db.update_user(uid, name=str(form.get("name", "")).strip()[:80], role=role)
+    db.set_memberships(uid, salon_ids if role == "salon" else [])
+    flash(request, f"Профилът {user['email']} е запазен.")
+    return _redirect("/admin/users")
 
 
 @router.post("/salons/{sid}/active")

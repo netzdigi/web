@@ -4,6 +4,7 @@
     python -m app.cli create-superadmin EMAIL    Super-Admin anlegen (Passwort wird abgefragt)
     python -m app.cli import-salon salon.yaml INHABERIN@EMAIL
     python -m app.cli run-followups              Fällige Folgetermine einmal sofort verarbeiten
+    python -m app.cli setup EMAIL [--name NAME]  Hauptaccount (Hersteller) + Test-Salon mit Test-Login anlegen
 """
 from __future__ import annotations
 
@@ -129,6 +130,53 @@ def cmd_run_followups(args) -> int:
     return 0
 
 
+def bootstrap(db, owner_email: str, owner_name: str = "", salon_email: str = "test-salon@salonasistent.bg"
+              ) -> list[tuple[str, str, str]]:
+    """Legt Hauptaccount, Test-Salon und Test-Login an (falls noch nicht vorhanden).
+
+    Gibt die neu erzeugten Zugänge zurück: [(Rolle, E-Mail, Passwort)]."""
+    from .admin import _new_password
+
+    created = []
+    if not db.get_user_by_email(owner_email):
+        pw = _new_password()
+        db.create_user(owner_email, pw, "superadmin", name=owner_name)
+        created.append(("Hauptaccount (Hersteller)", owner_email.lower(), pw))
+    salon = db.get_salon_by_slug("test")
+    if not salon:
+        data = default_salon_settings()
+        data["name"] = "Тест Салон"
+        sid = db.create_salon("test", "Тест Салон", data)
+    else:
+        sid = salon["id"]
+    user = db.get_user_by_email(salon_email)
+    if not user:
+        pw = _new_password()
+        db.create_user(salon_email, pw, "salon", name="Тест Салон", salon_ids=[sid])
+        created.append(("Salon-Account (Test)", salon_email, pw))
+    else:
+        db.add_membership(user["id"], sid)
+    return created
+
+
+def cmd_setup(args) -> int:
+    from .config import Settings
+    from .db import Database
+
+    settings = Settings.from_env()
+    settings.validate()
+    db = Database(settings.database_path, settings.app_secret_key)
+    created = bootstrap(db, args.email, args.name or "", args.salon_email)
+    if not created:
+        print("Alles schon vorhanden – nichts Neues angelegt.")
+        return 0
+    print("Neue Zugänge (Passwörter werden nur jetzt angezeigt):\n")
+    for role, email, pw in created:
+        print(f"  {role:28} {email:36} {pw}")
+    print(f"\nAnmelden: {settings.base_url}/admin/login")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -142,6 +190,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("yaml")
     p.add_argument("email")
     p.set_defaults(func=cmd_import_salon)
+    p = sub.add_parser("setup", help="Hauptaccount + Test-Salon anlegen")
+    p.add_argument("email")
+    p.add_argument("--name", default="")
+    p.add_argument("--salon-email", default="test-salon@salonasistent.bg")
+    p.set_defaults(func=cmd_setup)
     p = sub.add_parser("run-followups")
     p.set_defaults(func=cmd_run_followups)
     args = parser.parse_args(argv)

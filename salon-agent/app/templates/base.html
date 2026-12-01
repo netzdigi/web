@@ -63,6 +63,7 @@ button.link{background:none;border:0;color:var(--accent);padding:0;min-height:0;
 @keyframes tin{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){.toast{animation:none}}
 .check li{margin:4px 0}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .check .done{color:var(--ok)}
 @media (max-width:600px){.msg{max-width:92%}}
 </style>
@@ -72,12 +73,20 @@ button.link{background:none;border:0;color:var(--accent);padding:0;min-height:0;
 <header>
   <div class="top">
     <div class="brand">Салон Асистент{% if salon %}<small>{{ salon.name }}</small>{% endif %}</div>
+    {% if user.role == 'salon' and my_salons|length > 1 %}
+      <form class="inline" method="post" action="/admin/switch-salon"><input type="hidden" name="csrf" value="{{ csrf }}">
+        <label class="sr" for="sw">Салон</label>
+        <select id="sw" name="salon_id" onchange="this.form.submit()" style="width:auto;padding:6px 10px">
+          {% for s in my_salons %}<option value="{{ s.id }}" {{ 'selected' if salon and s.id == salon.id }}>{{ s.name }}</option>{% endfor %}
+        </select><noscript><button class="link">Смени</button></noscript></form>
+    {% endif %}
     {% if user.role == 'superadmin' %}
       <a href="/admin/salons">Всички салони</a>
+      <a href="/admin/users">Профили</a>
       {% if salon %}<form class="inline" method="post" action="/admin/salons/leave"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Излез от салона</button></form>{% endif %}
     {% endif %}
     {% if notif %}<a href="/admin/notifications" class="bell" aria-label="Известия{{ ', ' ~ notif.unread ~ ' нови' if notif.unread }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg><span id="bell-n" {{ 'hidden' if not notif.unread }}>{{ notif.unread }}</span></a>{% endif %}
-    <a href="/admin/profile">Профил</a>
+    <a href="/admin/profile">Моят профил</a>
     <form class="inline" method="post" action="/admin/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Изход</button></form>
   </div>
   {% if salon %}
