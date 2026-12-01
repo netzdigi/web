@@ -19,6 +19,8 @@ Der Demo-Server hat Beispieldaten (Termine, Chats, eine offene Übergabe). Nicht
 Mit gesetztem `ANTHROPIC_API_KEY` antwortet die KI im Demo-Modus echt, sonst mit einem Platzhalter.
 
 Den Agenten im Terminal testen: `python -m app.cli chat` (braucht `ANTHROPIC_API_KEY`).
+Qualitätstest mit dem echten Modell (30 Gesprächs-Szenarien, Bericht in `eval/report.md`):
+`ANTHROPIC_API_KEY=sk-ant-... python -m eval.run_eval`
 Tests: `python -m pytest -q tests` (42 Tests).
 
 Im Admin unter **Разговори** gibt es außerdem einen **Test-Chat**: Das Studio schreibt als Kundin und sieht,
