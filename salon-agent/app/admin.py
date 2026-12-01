@@ -324,6 +324,29 @@ def calendar_page(request: Request, start: str = "", staff: str = "all"):
         cells.append({"id": e.id, "day": day, "top": round(top, 2), "height": round(height, 2), "title": e.summary,
                       "time": f"{ls:%H:%M}–{le:%H:%M}", "staff": names.get(sid_, ""), "color": colors.get(sid_, "#0a0a0a"),
                       "kind": kind})
+    for d in range(7):  # überlappende Termine nebeneinander
+        group, g_end = [], -1.0
+
+        def flush(group):
+            ends: list[float] = []
+            for c in group:
+                i = next((k for k, t in enumerate(ends) if t <= c["top"]), None)
+                if i is None:
+                    i = len(ends)
+                    ends.append(0)
+                ends[i] = c["top"] + c["height"]
+                c["lane"] = i
+            for c in group:
+                c["lanes"] = len(ends)
+
+        for c in sorted((c for c in cells if c["day"] == d), key=lambda c: c["top"]):
+            if group and c["top"] >= g_end:
+                flush(group)
+                group = []
+            group.append(c)
+            g_end = max(g_end, c["top"] + c["height"])
+        if group:
+            flush(group)
     days = [{"date": monday + timedelta(days=i), "label": f"{WEEKDAYS_BG[i][:3]} {(monday + timedelta(days=i)).day}",
              "today": monday + timedelta(days=i) == tenant.booking.now().astimezone(tz).date(),
              "closed": not hours.get(WEEKDAY_KEYS[i])} for i in range(7)]

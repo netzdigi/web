@@ -141,3 +141,11 @@ def test_integrations_show_ical_links_and_switch_back(db, client, internal):
     t = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
     client.post("/admin/channels/calendar/internal", data={"csrf": t})
     assert db.get_salon(internal)["channels"]["calendar_id"] == ""
+
+
+def test_overlapping_events_sit_side_by_side(db, client, internal):
+    cal = DbCalendar(db, internal)
+    cal.create_event(local(2026, 12, 9, 10), local(2026, 12, 9, 11), "А", "")
+    cal.create_event(local(2026, 12, 9, 10, 30), local(2026, 12, 9, 11, 30), "Б", "")
+    page = client.get("/admin/calendar?start=2026-12-07").text
+    assert page.count("width:calc(50.0% - 6px)") == 2
