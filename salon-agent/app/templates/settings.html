@@ -17,18 +17,7 @@
   <label for="welcome">Поздрав във Viber (по желание)</label><input id="welcome" type="text" name="welcome" value="{{ s.welcome or '' }}">
 </div>
 
-<div class="card">
-  <h2>Работно време</h2>
-  <p class="hint">Оставете празно за почивен ден.</p>
-  {% for key, label in weekdays %}
-  {% set h = (s.opening_hours or {}).get(key) %}
-  <div class="row">
-    <div style="flex:2;align-self:center"><b>{{ label }}</b></div>
-    <div><label for="open_{{ key }}">от</label><input id="open_{{ key }}" type="time" name="open_{{ key }}" value="{{ h[0] if h else '' }}"></div>
-    <div><label for="close_{{ key }}">до</label><input id="close_{{ key }}" type="time" name="close_{{ key }}" value="{{ h[1] if h else '' }}"></div>
-  </div>
-  {% endfor %}
-</div>
+<p class="hint">Работното време, почивките и неработните дни се редактират в <a href="/admin/hours">Работно време</a>.</p>
 
 <div class="card">
   <h2>Записване</h2>

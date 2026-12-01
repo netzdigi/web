@@ -77,13 +77,11 @@ def test_staff_reply_pauses_ai_and_sends(client, db, salon_id, sender):
 def test_settings_save_hours_and_rules(client, db, salon_id):
     login(client)
     token = csrf(client, "/admin/settings")
-    data = {"csrf": token, "name": "Белла Студио", "open_mon": "10:00", "close_mon": "18:00",
-            "followup_enabled": "1", "confirm_sms": "1"}
+    data = {"csrf": token, "name": "Белла Студио", "followup_enabled": "1", "confirm_sms": "1"}
     client.post("/admin/settings", data=data)
     s = db.get_salon(salon_id)
     assert s["name"] == "Белла Студио"
-    assert s["settings"]["opening_hours"]["mon"] == ["10:00", "18:00"]
-    assert s["settings"]["opening_hours"]["tue"] is None
+    assert s["settings"]["opening_hours"]["mon"] == ["09:00", "19:00"]  # Öffnungszeiten bleiben unverändert
     assert s["settings"]["confirm_channels"] == {"viber": False, "sms": True, "email": False}
     assert len(s["settings"]["services"]) == 5  # Leistungen bleiben unverändert
 
@@ -179,3 +177,45 @@ def test_test_chat_runs_agent_without_sending(client, db, salon_id, llm, sender)
     r = client.post("/admin/test-chat", data={"csrf": token, "text": "Здравейте"})
     assert "Как мога да помогна" in r.text
     assert sender.sent == []
+
+
+def hours_form(token, **days):
+    data = {"csrf": token, "cl_from": [], "cl_to": [], "cl_note": []}
+    for key, val in days.items():
+        if key == "closed":
+            for f, t, n in val:
+                data["cl_from"].append(f); data["cl_to"].append(t); data["cl_note"].append(n)
+            continue
+        o, c, *brk = val
+        data[f"open_{key}"] = "1"; data[f"from_{key}"] = o; data[f"to_{key}"] = c
+        if brk:
+            data[f"bfrom_{key}"], data[f"bto_{key}"] = brk
+    return data
+
+
+def test_hours_page_saves_hours_breaks_and_closed_days(client, db, salon_id):
+    other = make_salon(db, "lili", "Студио Лили")
+    login(client)
+    token = csrf(client, "/admin/hours")
+    page = client.post("/admin/hours", data=hours_form(
+        token, mon=("10:00", "18:00", "13:00", "14:00"), sat=("10:00", "14:00"),
+        closed=[("2026-12-24", "2026-12-26", "Коледа"), ("2026-12-31", "", "")])).text
+    assert "Работното време е запазено" in page
+    s = db.get_salon(salon_id)["settings"]
+    assert s["opening_hours"]["mon"] == ["10:00", "18:00"] and s["opening_hours"]["tue"] is None
+    assert s["breaks"] == {"mon": ["13:00", "14:00"]}
+    assert s["closed_dates"] == [{"from": "2026-12-24", "to": "2026-12-26", "note": "Коледа"},
+                                 {"from": "2026-12-31", "to": "2026-12-31", "note": ""}]
+    assert db.get_salon(other)["settings"]["opening_hours"]["tue"] == ["09:00", "19:00"]
+
+
+def test_hours_page_rejects_bad_input(client, db, salon_id):
+    login(client)
+    token = csrf(client, "/admin/hours")
+    page = client.post("/admin/hours", data=hours_form(
+        token, mon=("18:00", "10:00"), tue=("09:00", "17:00", "16:00", "18:00"),
+        closed=[("2026-12-26", "2026-12-24", "")])).text
+    assert "Не е запазено" in page and "понеделник" in page and "почивката" in page and "„до“ е преди „от“" in page
+    assert db.get_salon(salon_id)["settings"]["opening_hours"]["mon"] == ["09:00", "19:00"]
+    page = client.post("/admin/hours", data=hours_form(token)).text
+    assert "Поне един ден" in page

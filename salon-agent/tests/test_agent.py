@@ -161,3 +161,16 @@ def test_inactive_services_and_notes_reach_the_assistant(db, registry, salon_id,
     system = llm.calls[0]["system"]
     assert "- Мигли 3D: 120 мин, 45 €. включва сваляне" in system and "Вежди" not in system
     assert llm.last_tool_results()[0]["is_error"] is True  # ausgeschaltete Leistung kann nicht gesucht werden
+
+
+def test_prompt_shows_breaks_and_upcoming_closures(db, registry, salon_id, llm):
+    st = db.get_salon(salon_id)["settings"]
+    st["breaks"] = {"mon": ["13:00", "14:00"]}
+    st["closed_dates"] = [{"from": "2026-12-24", "to": "2026-12-26", "note": "Коледа"},
+                          {"from": "2026-11-01", "to": "2026-11-02", "note": "минало"}]
+    db.update_salon_settings(salon_id, st)
+    llm.add(response(text("Здравейте!")))
+    registry.handle_inbound(salon_id, "viber", "u12", "здравейте")
+    system = llm.calls[0]["system"]
+    assert "понеделник: 09:00–19:00 (почивка 13:00–14:00)" in system
+    assert "24 декември – 26 декември (Коледа)" in system and "минало" not in system

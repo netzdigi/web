@@ -13,7 +13,8 @@ from zoneinfo import ZoneInfo
 from .calendar_service import Calendar, busy_intervals
 from .db import Database, parse_iso, utcnow
 from .messaging import Sender, normalize_phone_bg
-from .slots import find_free_slots, format_dt_bg, is_slot_free, within_opening_hours
+from .slots import (closed_ranges, find_free_slots, format_dt_bg, is_closed, is_slot_free,
+                    within_opening_hours)
 
 log = logging.getLogger(__name__)
 
@@ -86,6 +87,8 @@ class BookingService:
             time_of_day=time_of_day,
             limit=limit,
             max_per_day=max_per_day,
+            breaks=s.get("breaks", {}),
+            closed=[(a, b) for a, b, _ in closed_ranges(s)],
         )
 
     # --- Buchen -------------------------------------------------------------
@@ -99,8 +102,10 @@ class BookingService:
             return BookingResult(False, "Часът е твърде скоро или вече е минал.")
         if start > now + timedelta(days=int(s.get("max_days_ahead", 45)) + 1):
             return BookingResult(False, "Не записваме толкова напред във времето.")
-        if not within_opening_hours(start, duration, s.get("opening_hours", {}), self.tz):
-            return BookingResult(False, "Часът е извън работното време.")
+        if is_closed(start.date(), [(a, b) for a, b, _ in closed_ranges(s)]):
+            return BookingResult(False, "Салонът е затворен на тази дата.")
+        if not within_opening_hours(start, duration, s.get("opening_hours", {}), self.tz, s.get("breaks", {})):
+            return BookingResult(False, "Часът е извън работното време или в почивката.")
 
         buffer = int(s.get("buffer_minutes", 0))
         with _BOOKING_LOCKS[self.salon_id]:

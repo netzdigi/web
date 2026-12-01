@@ -9,7 +9,7 @@ from typing import Any, Protocol
 
 from .booking import BookingService
 from .db import Database, parse_iso
-from .slots import format_date_long_bg, format_dt_bg, format_hours_bg
+from .slots import closed_ranges, format_date_long_bg, format_date_short_bg, format_dt_bg, format_hours_bg
 
 log = logging.getLogger(__name__)
 
@@ -148,6 +148,10 @@ class SalonAgent:
         if customer.get("email"):
             known.append(f"имейл: {customer['email']}")
         today = self.booking.now().astimezone(self.booking.tz).date()
+        upcoming = [(a, b, n) for a, b, n in closed_ranges(s) if b >= today]
+        closures = ("\nЗатворено (отпуск/празници, не записвай в тези дни): " + "; ".join(
+            (format_date_short_bg(a) if a == b else f"{format_date_short_bg(a)} – {format_date_short_bg(b)}")
+            + (f" ({n})" if n else "") for a, b, n in upcoming)) if upcoming else ""
         offered = self.current_offer(customer)
         if offered:
             offer_txt = "\n".join(f"{o['n']}) {o['service']}: {o['label']} – start {o['start']}" for o in offered)
@@ -169,7 +173,7 @@ class SalonAgent:
 Телефон: {s.get('phone', '')}
 
 Работно време:
-{format_hours_bg(s.get('opening_hours', {}))}
+{format_hours_bg(s.get('opening_hours', {}), s.get('breaks', {}))}{closures}
 
 Услуги (име: продължителност, цена, описание). Предлагай само тези:
 {services}
@@ -321,7 +325,8 @@ class SalonAgent:
         system = self.system_prompt(customer)
         # Erlaubte Uhrzeiten: Öffnungszeiten, Nachrichten der Kundin, letztes Angebot, Werkzeug-Ergebnisse
         allowed: set[str] = set()
-        for hours in self.salon["settings"].get("opening_hours", {}).values():
+        st = self.salon["settings"]
+        for hours in list(st.get("opening_hours", {}).values()) + list(st.get("breaks", {}).values()):
             if hours:
                 allowed |= times_in(" ".join(hours))
         for m in messages:

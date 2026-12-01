@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Работно време</h1>
+<p class="hint" style="margin-bottom:16px">Асистентката предлага часове само в работното време, извън почивката и не в неработните дни. Промените важат веднага.</p>
+{% if errors %}<div class="flash error" role="alert">Не е запазено: {{ errors | join("; ") }}</div>{% endif %}
+<form method="post" action="/admin/hours">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="card scroll">
+    <h2>Седмица</h2>
+    <table class="hrs">
+      <thead><tr><th>Ден</th><th>Работи</th><th>От</th><th>До</th><th>Почивка от</th><th>до</th></tr></thead>
+      <tbody>
+      {% for key, label in weekdays %}
+        {% set h = data.opening_hours.get(key) %}{% set b = data.breaks.get(key) %}
+        <tr class="{{ '' if h else 'closed' }}">
+          <td data-l="Ден"><b>{{ label }}</b></td>
+          <td data-l="Работи"><label class="tg"><input type="checkbox" name="open_{{ key }}" value="1" {{ 'checked' if h }}> <span>{{ 'да' if h else 'почивен ден' }}</span></label></td>
+          <td data-l="От"><input type="time" name="from_{{ key }}" value="{{ h[0] if h else '09:00' }}" aria-label="{{ label }} от"></td>
+          <td data-l="До"><input type="time" name="to_{{ key }}" value="{{ h[1] if h else '18:00' }}" aria-label="{{ label }} до"></td>
+          <td data-l="Почивка от"><input type="time" name="bfrom_{{ key }}" value="{{ b[0] if b else '' }}" aria-label="{{ label }} почивка от"></td>
+          <td data-l="до"><input type="time" name="bto_{{ key }}" value="{{ b[1] if b else '' }}" aria-label="{{ label }} почивка до"></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <p class="hint">Почивката е по желание – оставете празно, ако няма.</p>
+  </div>
+
+  <div class="card scroll">
+    <h2>Неработни дни (отпуск, празници)</h2>
+    <table class="hrs">
+      <thead><tr><th>От</th><th>До</th><th>Причина (по желание)</th><th><span class="sr">Изтрий</span></th></tr></thead>
+      <tbody id="cl">
+      {% for c in data.closed_dates %}
+        <tr>
+          <td data-l="От"><input type="date" name="cl_from" value="{{ c['from'] }}" aria-label="От"></td>
+          <td data-l="До"><input type="date" name="cl_to" value="{{ c['to'] }}" aria-label="До"></td>
+          <td data-l="Причина"><input type="text" name="cl_note" value="{{ c.note }}" placeholder="напр. Коледа" aria-label="Причина"></td>
+          <td><button type="button" class="link del">Изтрий</button></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <p><button type="button" class="sec" id="addcl">+ Добави неработни дни</button></p>
+  </div>
+  <p><button>Запази</button></p>
+</form>
+<template id="tplcl">
+  <tr>
+    <td data-l="От"><input type="date" name="cl_from" aria-label="От"></td>
+    <td data-l="До"><input type="date" name="cl_to" aria-label="До"></td>
+    <td data-l="Причина"><input type="text" name="cl_note" placeholder="напр. Коледа" aria-label="Причина"></td>
+    <td><button type="button" class="link del">Изтрий</button></td>
+  </tr>
+</template>
+<style>
+.hrs input{min-width:0}
+.hrs tr.closed input[type=time]{opacity:.4}
+.tg{display:flex;gap:8px;align-items:center;margin:0;font-weight:400;min-height:44px}
+.tg input{width:20px;height:20px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+@media(max-width:700px){.hrs thead{display:none}.hrs tr{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:12px 0;border-bottom:1px solid var(--line)}.hrs td{border:0;padding:0}.hrs td::before{content:attr(data-l);display:block;font-size:12px;color:var(--muted)}}
+</style>
+<script>
+{
+  document.querySelectorAll('.hrs input[type=checkbox]').forEach(cb => cb.addEventListener('change', () => {
+    cb.closest('tr').classList.toggle('closed', !cb.checked);
+    cb.nextElementSibling.textContent = cb.checked ? 'да' : 'почивен ден';
+  }));
+  const cl = document.getElementById('cl');
+  document.getElementById('addcl').addEventListener('click', () => {
+    cl.append(document.getElementById('tplcl').content.cloneNode(true));
+    cl.lastElementChild.querySelector('input').focus();
+  });
+  cl.addEventListener('click', e => { const b = e.target.closest('.del'); if (b) b.closest('tr').remove(); });
+}
+</script>
+{% endblock %}

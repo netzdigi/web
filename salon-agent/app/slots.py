@@ -45,6 +45,8 @@ def find_free_slots(
     time_of_day: str = "any",
     limit: int = 12,
     max_per_day: int | None = None,
+    breaks: dict | None = None,
+    closed: list[tuple[date, date]] | None = None,
 ) -> list[datetime]:
     """Liefert freie Startzeiten (zeitzonenbewusst, in tz).
 
@@ -64,6 +66,13 @@ def find_free_slots(
     day = max(date_from, now.date())
     while day <= last_day and len(result) < limit:
         hours = opening_hours.get(WEEKDAY_KEYS[day.weekday()])
+        if hours and is_closed(day, closed):
+            hours = None
+        day_busy = busy_local
+        brk = (breaks or {}).get(WEEKDAY_KEYS[day.weekday()])
+        if hours and brk:
+            day_busy = busy_local + [(datetime.combine(day, parse_hhmm(brk[0]), tz),
+                                      datetime.combine(day, parse_hhmm(brk[1]), tz))]
         if hours:
             open_t, close_t = parse_hhmm(hours[0]), parse_hhmm(hours[1])
             start = datetime.combine(day, open_t, tz)
@@ -75,7 +84,7 @@ def find_free_slots(
                 end = start + duration
                 in_window = window is None or window[0] <= start.time() < window[1]
                 if start >= earliest and in_window and not any(
-                    overlaps(start - buffer, end + buffer, b_s, b_e) for b_s, b_e in busy_local
+                    overlaps(start - buffer, end + buffer, b_s, b_e) for b_s, b_e in day_busy
                 ):
                     result.append(start)
                     per_day += 1
@@ -91,14 +100,44 @@ def is_slot_free(start: datetime, duration_min: int, busy: list[tuple[datetime, 
     return not any(overlaps(start - buffer, end + buffer, s, e) for s, e in busy)
 
 
-def within_opening_hours(start: datetime, duration_min: int, opening_hours: dict, tz: ZoneInfo) -> bool:
+def is_closed(day: date, closed: list[tuple[date, date]] | None) -> bool:
+    return any(a <= day <= b for a, b in (closed or []))
+
+
+def within_opening_hours(start: datetime, duration_min: int, opening_hours: dict, tz: ZoneInfo,
+                         breaks: dict | None = None) -> bool:
     local = start.astimezone(tz)
-    hours = opening_hours.get(WEEKDAY_KEYS[local.weekday()])
+    key = WEEKDAY_KEYS[local.weekday()]
+    hours = opening_hours.get(key)
     if not hours:
         return False
     open_dt = datetime.combine(local.date(), parse_hhmm(hours[0]), tz)
     close_dt = datetime.combine(local.date(), parse_hhmm(hours[1]), tz)
-    return open_dt <= local and local + timedelta(minutes=duration_min) <= close_dt
+    end = local + timedelta(minutes=duration_min)
+    if not (open_dt <= local and end <= close_dt):
+        return False
+    brk = (breaks or {}).get(key)
+    if brk:
+        b_s = datetime.combine(local.date(), parse_hhmm(brk[0]), tz)
+        b_e = datetime.combine(local.date(), parse_hhmm(brk[1]), tz)
+        if overlaps(local, end, b_s, b_e):
+            return False
+    return True
+
+
+def closed_ranges(settings: dict) -> list[tuple[date, date, str]]:
+    """Urlaub/Feiertage aus den Einstellungen: [(von, bis, Notiz)]."""
+    out = []
+    for c in settings.get("closed_dates", []) or []:
+        try:
+            out.append((date.fromisoformat(c["from"]), date.fromisoformat(c["to"]), c.get("note", "")))
+        except (KeyError, ValueError):
+            continue
+    return out
+
+
+def format_date_short_bg(d: date) -> str:
+    return f"{d.day} {MONTHS_BG[d.month - 1]}"
 
 
 # --- Bulgarische Formate ------------------------------------------------------
@@ -115,9 +154,13 @@ def format_date_long_bg(d: date) -> str:
     return f"{WEEKDAYS_BG[d.weekday()]}, {d.day} {MONTHS_BG[d.month - 1]} {d.year}"
 
 
-def format_hours_bg(opening_hours: dict) -> str:
+def format_hours_bg(opening_hours: dict, breaks: dict | None = None) -> str:
     lines = []
     for key, name in zip(WEEKDAY_KEYS, WEEKDAYS_BG):
         hours = opening_hours.get(key)
-        lines.append(f"{name}: {hours[0]}–{hours[1]}" if hours else f"{name}: почивен ден")
+        brk = (breaks or {}).get(key)
+        if not hours:
+            lines.append(f"{name}: почивен ден")
+        else:
+            lines.append(f"{name}: {hours[0]}–{hours[1]}" + (f" (почивка {brk[0]}–{brk[1]})" if brk else ""))
     return "\n".join(lines)

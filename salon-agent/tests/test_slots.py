@@ -56,3 +56,11 @@ def test_helpers_and_bulgarian_format():
     assert not within_opening_hours(local(2026, 12, 7, 18, 30), 60, HOURS, TZ)
     assert not is_slot_free(local(2026, 12, 7, 9), 60, [(local(2026, 12, 7, 9, 30), local(2026, 12, 7, 10))])
     assert is_slot_free(local(2026, 12, 7, 9), 60, [(local(2026, 12, 7, 10), local(2026, 12, 7, 11))])
+
+
+def test_breaks_and_closed_days():
+    result = slots(breaks={"mon": ["13:00", "14:00"]})
+    assert local(2026, 12, 7, 12) in result and local(2026, 12, 7, 14) in result
+    assert local(2026, 12, 7, 13) not in result
+    assert slots(closed=[(date(2026, 12, 7), date(2026, 12, 7))]) == []
+    assert not within_opening_hours(local(2026, 12, 7, 12, 30), 60, HOURS, TZ, {"mon": ["13:00", "14:00"]})

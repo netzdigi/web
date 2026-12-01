@@ -119,3 +119,16 @@ def test_offer_expires_after_a_week(db, registry, tenant, salon_id, clock, llm):
     reply = registry.handle_inbound(salon_id, "viber", "u1", "1")
     assert reply == "OK"  # keine Buchung, die KI antwortet normal
     assert len(llm.calls) == 1
+
+
+def test_booking_respects_break_and_closed_days(db, tenant, salon_id):
+    st = tenant.booking.settings
+    st["breaks"] = {"tue": ["13:00", "14:00"]}
+    st["closed_dates"] = [{"from": "2026-12-10", "to": "2026-12-11", "note": "отпуск"}]
+    c = customer(db, salon_id)
+    r = tenant.booking.book(c, svc(tenant, "Педикюр"), local(2026, 12, 8, 12, 30))
+    assert not r.ok and "почивката" in r.message
+    r = tenant.booking.book(c, svc(tenant, "Педикюр"), local(2026, 12, 10, 10))
+    assert not r.ok and "затворен" in r.message
+    free = tenant.booking.free_slots(svc(tenant, "Педикюр"), local(2026, 12, 10, 0).date(), local(2026, 12, 11, 0).date())
+    assert free == []

@@ -171,7 +171,7 @@ def overview(request: Request):
     ch = salon["channels"]
     checklist = [
         ("Услуги и цени", bool(salon["settings"].get("services")), "/admin/services"),
-        ("Работно време", bool(salon["settings"].get("opening_hours")), "/admin/settings"),
+        ("Работно време", bool(salon["settings"].get("opening_hours")), "/admin/hours"),
         ("Google Calendar", bool(ch.get("calendar_id")), "/admin/channels"),
         ("Имейл за известия", bool(ch.get("notify_email")), "/admin/channels"),
         ("Viber", bool(salon["secrets"].get("viber_token")), "/admin/channels"),
@@ -363,17 +363,6 @@ async def settings_save(request: Request):
     errors = []
     for key in ("info", "address", "phone", "welcome"):
         s[key] = str(form.get(key, "")).strip()
-    hours = {}
-    for key in WEEKDAY_KEYS:
-        o, c = str(form.get(f"open_{key}", "")).strip(), str(form.get(f"close_{key}", "")).strip()
-        if o and c:
-            if not (HHMM.match(o) and HHMM.match(c)) or o >= c:
-                errors.append(f"Невалидно работно време ({key})")
-                continue
-            hours[key] = [o, c]
-        else:
-            hours[key] = None
-    s["opening_hours"] = hours
     s["slot_step_minutes"] = _int(form, "slot_step_minutes", 30, 5, 120)
     s["min_notice_minutes"] = _int(form, "min_notice_minutes", 120, 0, 7 * 24 * 60)
     s["max_days_ahead"] = _int(form, "max_days_ahead", 45, 1, 180)
@@ -388,6 +377,77 @@ async def settings_save(request: Request):
     flash(request, "Запазено." if not errors else "Запазено с грешки: " + "; ".join(errors),
           "ok" if not errors else "error")
     return _redirect("/admin/settings")
+
+
+# --- Öffnungszeiten, Pausen, Schließtage ---------------------------------------
+
+def parse_hours_form(form) -> tuple[dict, list[str]]:
+    """Liest Öffnungszeiten, Pausen und Schließtage. Gibt (Werte, Fehler) zurück."""
+    from datetime import date as _date
+
+    hours, breaks, errors = {}, {}, []
+    for key, label in zip(WEEKDAY_KEYS, WEEKDAYS_BG):
+        is_open = form.get(f"open_{key}") == "1"
+        o, c = str(form.get(f"from_{key}", "")).strip(), str(form.get(f"to_{key}", "")).strip()
+        bo, bc = str(form.get(f"bfrom_{key}", "")).strip(), str(form.get(f"bto_{key}", "")).strip()
+        if not is_open:
+            hours[key] = None
+            continue
+        if not (HHMM.match(o) and HHMM.match(c)) or o >= c:
+            errors.append(f"{label}: началото трябва да е преди края")
+            hours[key] = [o, c]
+            continue
+        hours[key] = [o, c]
+        if bo or bc:
+            if not (HHMM.match(bo) and HHMM.match(bc)) or bo >= bc or bo < o or bc > c:
+                errors.append(f"{label}: почивката трябва да е в работното време")
+            breaks[key] = [bo, bc]
+    if not any(hours.values()):
+        errors.append("Поне един ден трябва да е работен.")
+    closed = []
+    froms, tos, notes = form.getlist("cl_from"), form.getlist("cl_to"), form.getlist("cl_note")
+    for i, f in enumerate(froms):
+        f = str(f).strip()
+        t = str(tos[i] if i < len(tos) else "").strip() or f
+        n = str(notes[i] if i < len(notes) else "").strip()[:80]
+        if not f and not n:
+            continue
+        try:
+            a, b = _date.fromisoformat(f), _date.fromisoformat(t)
+        except ValueError:
+            errors.append(f"Неработни дни, ред {i + 1}: невалидна дата")
+            closed.append({"from": f, "to": t, "note": n})
+            continue
+        if b < a:
+            errors.append(f"Неработни дни, ред {i + 1}: „до“ е преди „от“")
+        closed.append({"from": a.isoformat(), "to": b.isoformat(), "note": n})
+    closed.sort(key=lambda x: x["from"])
+    return {"opening_hours": hours, "breaks": breaks, "closed_dates": closed}, errors
+
+
+@router.get("/hours", response_class=HTMLResponse)
+def hours_page(request: Request):
+    _, sid = ctx(request)
+    s = _db(request).get_salon(sid)["settings"]
+    data = {"opening_hours": s.get("opening_hours", {}), "breaks": s.get("breaks", {}),
+            "closed_dates": s.get("closed_dates", [])}
+    return render(request, "hours.html", "hours", weekdays=list(zip(WEEKDAY_KEYS, WEEKDAYS_BG)), data=data, errors=[])
+
+
+@router.post("/hours")
+async def hours_save(request: Request):
+    form = await form_checked(request)
+    _, sid = ctx(request)
+    data, errors = parse_hours_form(form)
+    if errors:
+        return render(request, "hours.html", "hours", weekdays=list(zip(WEEKDAY_KEYS, WEEKDAYS_BG)),
+                      data=data, errors=errors)
+    db = _db(request)
+    s = dict(db.get_salon(sid)["settings"])
+    s.update(data)
+    db.update_salon_settings(sid, s)
+    flash(request, "Работното време е запазено. Асистентката вече записва по новия график.")
+    return _redirect("/admin/hours")
 
 
 # --- Leistungen und Preise --------------------------------------------------
