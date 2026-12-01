@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Изберете календар</h1>
+<p class="hint" style="margin-bottom:16px">Асистентката ще чете заетите часове и ще записва новите в този календар.</p>
+<form method="post" action="/admin/channels/google" class="card">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  {% for c in calendars %}
+  <label class="pick"><input type="radio" name="calendar_id" value="{{ c.id }}" {{ 'checked' if c.id == current or (not current and c.primary) }} required>
+    <span><b>{{ c.name }}</b>{% if c.primary %} <span class="tag">основен</span>{% endif %}<small>{{ c.id }}</small></span></label>
+  {% else %}
+  <p>В този Google акаунт няма календари с право за писане.</p>
+  {% endfor %}
+  <p style="margin-top:16px"><button>Използвай този календар</button> <a href="/admin/channels">Отказ</a></p>
+</form>
+<style>.pick{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-bottom:1px solid var(--line);font-weight:400;margin:0}.pick input{margin-top:4px;width:18px;height:18px}.pick small{display:block;color:var(--muted)}</style>
+{% endblock %}

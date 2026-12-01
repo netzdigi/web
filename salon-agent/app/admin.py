@@ -484,7 +484,7 @@ def channels_page(request: Request):
     salon = _db(request).get_salon(sid)
     return render(request, "channels.html", "channels",
                   viber_webhook=f"{base}/webhook/viber/{salon['slug']}",
-                  meta_webhook=f"{base}/webhook/meta",
+                  meta_webhook=f"{base}/webhook/meta", oauth=_oauth(request),
                   deliveries=_db(request).deliveries(sid))
 
 
@@ -492,17 +492,18 @@ def channels_page(request: Request):
 async def channels_save(request: Request):
     form = await form_checked(request)
     _, sid = ctx(request)
-    sms_sender = str(form.get("sms_sender", "")).strip()
-    if len(sms_sender) > 11:
+    # Nur Felder speichern, die das Formular wirklich enthält (Karten speichern einzeln)
+    channels = {k: str(form.get(k, "")).strip() for k in
+                ("calendar_id", "meta_page_id", "meta_ig_id", "notify_email", "sms_sender") if k in form}
+    if len(channels.get("sms_sender", "")) > 11:
         flash(request, "SMS подателят може да е най-много 11 знака.", "error")
         return _redirect("/admin/channels")
-    channels = {k: str(form.get(k, "")).strip() for k in
-                ("calendar_id", "meta_page_id", "meta_ig_id", "notify_email")}
-    channels["sms_sender"] = sms_sender
-    secrets_in = {k: str(form.get(k, "")).strip() for k in ("viber_token", "meta_page_token")}
+    if "calendar_id" in channels:
+        channels["calendar_via"] = "service" if channels["calendar_id"] else ""
+    secrets_in = {k: str(form.get(k, "")).strip() for k in ("viber_token", "meta_page_token") if k in form}
     db = _db(request)
-    if channels["meta_page_id"] or channels["meta_ig_id"]:
-        for meta_id in filter(None, (channels["meta_page_id"], channels["meta_ig_id"])):
+    if channels.get("meta_page_id") or channels.get("meta_ig_id"):
+        for meta_id in filter(None, (channels.get("meta_page_id"), channels.get("meta_ig_id"))):
             other = db.get_salon_by_meta_id(meta_id)
             if other and other["id"] != sid:
                 flash(request, f"ID {meta_id} вече се използва от друг салон.", "error")
@@ -537,6 +538,199 @@ async def channels_viber_connect(request: Request):
     url = f"{request.app.state.settings.base_url}/webhook/viber/{salon['slug']}"
     ok, err = _registry(request).sender.set_viber_webhook(token, url)
     flash(request, "Viber е свързан." if ok else f"Viber: {err}", "ok" if ok else "error")
+    return _redirect("/admin/channels")
+
+
+# --- Verbinden mit einem Klick (OAuth) ---------------------------------------
+
+def _oauth(request: Request):
+    return request.app.state.oauth
+
+
+def _new_state(request: Request, provider: str, sid: int) -> str:
+    state = secrets.token_urlsafe(24)
+    request.session["oauth"] = {"p": provider, "s": state, "sid": sid}
+    return state
+
+
+def _state_ok(request: Request, provider: str, sid: int, state: str | None) -> bool:
+    saved = request.session.pop("oauth", None)
+    return bool(saved) and saved.get("p") == provider and saved.get("sid") == sid \
+        and secrets.compare_digest(str(saved.get("s", "")), str(state or ""))
+
+
+@router.post("/channels/google/start")
+async def google_start(request: Request):
+    await form_checked(request)
+    _, sid = ctx(request)
+    if not _oauth(request).google_ready:
+        flash(request, "Връзката с Google не е настроена на сървъра (GOOGLE_CLIENT_ID).", "error")
+        return _redirect("/admin/channels")
+    return _redirect(_oauth(request).google_url(_new_state(request, "google", sid)))
+
+
+@router.get("/oauth/google/callback")
+def google_callback(request: Request, code: str = "", state: str = "", error: str = ""):
+    _, sid = ctx(request)
+    if not _state_ok(request, "google", sid, state):
+        flash(request, "Връзката беше прекъсната. Опитайте отново.", "error")
+        return _redirect("/admin/channels")
+    if error or not code:
+        flash(request, "Достъпът до Google не беше разрешен.", "error")
+        return _redirect("/admin/channels")
+    from .oauth import OAuthError
+
+    try:
+        refresh = _oauth(request).google_exchange(code)
+    except OAuthError as exc:
+        flash(request, str(exc), "error")
+        return _redirect("/admin/channels")
+    _db(request).update_salon_channels(sid, {}, {"google_refresh_token": refresh})
+    return _redirect("/admin/channels/google")
+
+
+@router.get("/channels/google", response_class=HTMLResponse)
+def google_pick(request: Request):
+    _, sid = ctx(request)
+    salon = _db(request).get_salon(sid)
+    refresh = salon["secrets"].get("google_refresh_token")
+    if not refresh:
+        return _redirect("/admin/channels")
+    from .oauth import OAuthError
+
+    try:
+        cals = _oauth(request).google_calendars(refresh)
+    except OAuthError as exc:
+        flash(request, f"{exc} Свържете Google отново.", "error")
+        return _redirect("/admin/channels")
+    return render(request, "google_pick.html", "channels", calendars=cals,
+                  current=salon["channels"].get("calendar_id", ""))
+
+
+@router.post("/channels/google")
+async def google_choose(request: Request):
+    form = await form_checked(request)
+    _, sid = ctx(request)
+    salon = _db(request).get_salon(sid)
+    from .oauth import OAuthError
+
+    try:
+        cals = {c["id"]: c for c in _oauth(request).google_calendars(salon["secrets"].get("google_refresh_token", ""))}
+    except OAuthError as exc:
+        flash(request, str(exc), "error")
+        return _redirect("/admin/channels")
+    chosen = cals.get(str(form.get("calendar_id", "")))
+    if not chosen:
+        flash(request, "Изберете календар от списъка.", "error")
+        return _redirect("/admin/channels/google")
+    _db(request).update_salon_channels(sid, {"calendar_id": chosen["id"], "calendar_name": chosen["name"],
+                                             "calendar_via": "oauth"})
+    _registry(request).reset_calendar(sid)
+    flash(request, f"Google Calendar е свързан: „{chosen['name']}“.")
+    return _redirect("/admin/channels")
+
+
+@router.post("/channels/google/disconnect")
+async def google_disconnect(request: Request):
+    await form_checked(request)
+    _, sid = ctx(request)
+    db = _db(request)
+    db.clear_secrets(sid, "google_refresh_token")
+    db.update_salon_channels(sid, {"calendar_id": "", "calendar_name": "", "calendar_via": ""})
+    _registry(request).reset_calendar(sid)
+    flash(request, "Google Calendar е прекъснат. Асистентката няма да записва часове, докато не свържете календар.")
+    return _redirect("/admin/channels")
+
+
+@router.post("/channels/meta/start")
+async def meta_start(request: Request):
+    await form_checked(request)
+    _, sid = ctx(request)
+    if not _oauth(request).meta_ready:
+        flash(request, "Връзката с Facebook не е настроена на сървъра (META_APP_ID).", "error")
+        return _redirect("/admin/channels")
+    return _redirect(_oauth(request).meta_url(_new_state(request, "meta", sid)))
+
+
+@router.get("/oauth/meta/callback")
+def meta_callback(request: Request, code: str = "", state: str = "", error: str = ""):
+    _, sid = ctx(request)
+    if not _state_ok(request, "meta", sid, state):
+        flash(request, "Връзката беше прекъсната. Опитайте отново.", "error")
+        return _redirect("/admin/channels")
+    if error or not code:
+        flash(request, "Достъпът до Facebook не беше разрешен.", "error")
+        return _redirect("/admin/channels")
+    from .oauth import OAuthError
+
+    try:
+        user_token = _oauth(request).meta_exchange(code)
+    except OAuthError as exc:
+        flash(request, str(exc), "error")
+        return _redirect("/admin/channels")
+    _db(request).update_salon_channels(sid, {}, {"meta_user_token": user_token})
+    return _redirect("/admin/channels/meta")
+
+
+def _meta_pages(request: Request, sid: int) -> list[dict] | None:
+    from .oauth import OAuthError
+
+    token = _db(request).get_salon(sid)["secrets"].get("meta_user_token")
+    if not token:
+        return None
+    try:
+        return _oauth(request).meta_pages(token)
+    except OAuthError as exc:
+        flash(request, f"{exc} Свържете Facebook отново.", "error")
+        return None
+
+
+@router.get("/channels/meta", response_class=HTMLResponse)
+def meta_pick(request: Request):
+    _, sid = ctx(request)
+    pages = _meta_pages(request, sid)
+    if pages is None:
+        return _redirect("/admin/channels")
+    return render(request, "meta_pick.html", "channels", pages=pages,
+                  current=_db(request).get_salon(sid)["channels"].get("meta_page_id", ""))
+
+
+@router.post("/channels/meta")
+async def meta_choose(request: Request):
+    form = await form_checked(request)
+    _, sid = ctx(request)
+    db = _db(request)
+    pages = _meta_pages(request, sid)
+    if pages is None:
+        return _redirect("/admin/channels")
+    page = next((p for p in pages if p["id"] == str(form.get("page_id", ""))), None)
+    if not page or not page["token"]:
+        flash(request, "Изберете страница от списъка.", "error")
+        return _redirect("/admin/channels/meta")
+    for meta_id in filter(None, (page["id"], page["ig_id"])):
+        other = db.get_salon_by_meta_id(meta_id)
+        if other and other["id"] != sid:
+            flash(request, f"„{page['name']}“ вече е свързана с друг салон.", "error")
+            return _redirect("/admin/channels/meta")
+    db.update_salon_channels(sid, {"meta_page_id": page["id"], "meta_page_name": page["name"],
+                                   "meta_ig_id": page["ig_id"], "meta_ig_name": page["ig_name"]},
+                             {"meta_page_token": page["token"]})
+    db.clear_secrets(sid, "meta_user_token")
+    ok, err = _registry(request).sender.subscribe_meta_page(page["id"], page["token"])
+    ig = f" и Instagram @{page['ig_name']}" if page["ig_name"] else " (няма свързан Instagram бизнес профил)"
+    flash(request, f"Свързани: Facebook „{page['name']}“{ig}." if ok else
+          f"Страницата е запазена, но абонаментът не успя: {err}", "ok" if ok else "error")
+    return _redirect("/admin/channels")
+
+
+@router.post("/channels/meta/disconnect")
+async def meta_disconnect(request: Request):
+    await form_checked(request)
+    _, sid = ctx(request)
+    db = _db(request)
+    db.clear_secrets(sid, "meta_page_token", "meta_user_token")
+    db.update_salon_channels(sid, {"meta_page_id": "", "meta_page_name": "", "meta_ig_id": "", "meta_ig_name": ""})
+    flash(request, "Facebook и Instagram са прекъснати.")
     return _redirect("/admin/channels")
 
 

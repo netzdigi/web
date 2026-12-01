@@ -17,6 +17,7 @@ from .agent import LLM, AnthropicLLM
 from .config import Settings
 from .db import Database, utcnow
 from .messaging import RealSender, Sender
+from .oauth import OAuth
 from .tenants import CalendarFactory, Registry
 
 log = logging.getLogger(__name__)
@@ -36,7 +37,7 @@ def ensure_superadmin(db: Database, settings: Settings) -> None:
 def create_app(settings: Settings | None = None, db: Database | None = None,
                sender: Sender | None = None, llm: LLM | None | str = "auto",
                calendar_factory: CalendarFactory | None = None, start_scheduler: bool = True,
-               now: Callable[[], datetime] = utcnow) -> FastAPI:
+               now: Callable[[], datetime] = utcnow, oauth_http=None) -> FastAPI:
     settings = settings or Settings.from_env()
     settings.validate()
     db = db or Database(settings.database_path, settings.app_secret_key)
@@ -64,6 +65,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     app.state.settings = settings
     app.state.db = db
     app.state.registry = registry
+    app.state.oauth = OAuth(settings, oauth_http)
     app.add_middleware(
         SessionMiddleware,
         secret_key=settings.app_secret_key,

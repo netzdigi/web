@@ -59,15 +59,30 @@ class GoogleCalendar:
 
     SCOPES = ["https://www.googleapis.com/auth/calendar"]
 
-    def __init__(self, credentials_file: str, calendar_id: str):
-        from google.oauth2 import service_account
+    def __init__(self, credentials_file: str, calendar_id: str, credentials=None):
         from googleapiclient.discovery import build
 
-        creds = service_account.Credentials.from_service_account_file(credentials_file, scopes=self.SCOPES)
-        self.service_email = creds.service_account_email
+        if credentials is None:
+            from google.oauth2 import service_account
+
+            credentials = service_account.Credentials.from_service_account_file(credentials_file, scopes=self.SCOPES)
+            self.service_email = credentials.service_account_email
+        else:
+            self.service_email = ""
+        creds = credentials
         self.calendar_id = calendar_id
         self._service = build("calendar", "v3", credentials=creds, cache_discovery=False)
         self._lock = threading.Lock()  # der Google-Client ist nicht threadsicher
+
+    @classmethod
+    def from_refresh_token(cls, refresh_token: str, client_id: str, client_secret: str,
+                           calendar_id: str) -> "GoogleCalendar":
+        """Kalender über „Mit Google verbinden“ (OAuth) statt über einen Service-Account."""
+        from google.oauth2.credentials import Credentials
+
+        creds = Credentials(None, refresh_token=refresh_token, token_uri="https://oauth2.googleapis.com/token",
+                            client_id=client_id, client_secret=client_secret)
+        return cls("", calendar_id, credentials=creds)
 
     def list_events(self, start: datetime, end: datetime) -> list[Event]:
         events: list[Event] = []
@@ -128,6 +143,8 @@ class GoogleCalendar:
                 cal = self._service.calendars().get(calendarId=self.calendar_id).execute()
             return True, f"Връзката работи: „{cal.get('summary', self.calendar_id)}“"
         except Exception as exc:  # noqa: BLE001 – Meldung für die Studio-UI
+            if not self.service_email:
+                return False, f"Няма достъп до календара ({exc.__class__.__name__}). Свържете Google отново."
             return False, (
                 f"Няма достъп до календара ({exc.__class__.__name__}). Споделете го с "
                 f"{self.service_email} с право „Извършване на промени в събитията“."

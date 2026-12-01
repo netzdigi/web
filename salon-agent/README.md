@@ -21,7 +21,7 @@ Mit gesetztem `ANTHROPIC_API_KEY` antwortet die KI im Demo-Modus echt, sonst mit
 Den Agenten im Terminal testen: `python -m app.cli chat` (braucht `ANTHROPIC_API_KEY`).
 Qualitätstest mit dem echten Modell (30 Gesprächs-Szenarien, Bericht in `eval/report.md`):
 `ANTHROPIC_API_KEY=sk-ant-... python -m eval.run_eval`
-Tests: `python -m pytest -q tests` (42 Tests).
+Tests: `python -m pytest -q tests` (60 Tests).
 
 Im Admin unter **Разговори** gibt es außerdem einen **Test-Chat**: Das Studio schreibt als Kundin und sieht,
 wie die KI antwortet (es wird nichts verschickt, Buchungen landen aber im Kalender).
@@ -67,7 +67,8 @@ der letzten Nachricht der Kundin möglich (Meta-Regel); die Seite zeigt das an.
      für echte Kundinnen die App-Prüfung (App Review)
    - Twilio-Konto für SMS, SMTP-Konto für E-Mails
 4. **Pro Studio** (im Admin unter „Всички салони“ anlegen, dann loggt sich die Inhaberin ein):
-   - Google Calendar des Studios mit der E-Mail des Service-Accounts teilen
+   - Google Calendar: unter „Интеграции“ auf „Свържи с Google“ klicken und den Kalender wählen
+     (`ANLEITUNG-GOOGLE.md`), oder alternativ den Kalender mit der E-Mail des Service-Accounts teilen
      (Recht „Änderungen an Terminen vornehmen“), Kalender-ID eintragen, „Kalender prüfen“
    - Viber: Bot bei Rakuten Viber beantragen, Token eintragen, „Viber verbinden“
      (Webhook `BASE_URL/webhook/viber/<studio>` wird automatisch gesetzt)
@@ -124,5 +125,5 @@ app/db.py             Datenbank (Studios, Benutzer, Kundinnen, Chats, Übergaben
 app/demo.py           Demo-Server mit Beispieldaten
 app/cli.py            Hilfsbefehle
 salon.yaml            Vorlage für Leistungen/Öffnungszeiten neuer Studios
-tests/                42 automatische Tests
+tests/                60 automatische Tests
 ```

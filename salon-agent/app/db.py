@@ -17,7 +17,7 @@ from typing import Any
 
 from cryptography.fernet import Fernet, InvalidToken
 
-SECRET_FIELDS = ("viber_token", "meta_page_token")
+SECRET_FIELDS = ("viber_token", "meta_page_token", "google_refresh_token", "meta_user_token")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS salons (
@@ -267,6 +267,12 @@ class Database:
                 salon_id,
             ),
         )
+
+    def clear_secrets(self, salon_id: int, *keys: str) -> None:
+        stored = json.loads(self.one("SELECT secrets FROM salons WHERE id = ?", (salon_id,))["secrets"] or "{}")
+        for k in keys:
+            stored.pop(k, None)
+        self.execute("UPDATE salons SET secrets = ? WHERE id = ?", (json.dumps(stored), salon_id))
 
     def set_salon_active(self, salon_id: int, active: bool) -> None:
         self.execute("UPDATE salons SET active = ? WHERE id = ?", (int(active), salon_id))

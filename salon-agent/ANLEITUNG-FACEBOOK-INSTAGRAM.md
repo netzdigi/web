@@ -59,7 +59,18 @@ ist nicht erreichbar.
 
 Danach die Felder **messages** und **messaging_postbacks** abonnieren (bei Messenger und bei Instagram).
 
-## 5. Page Access Token holen (pro Studio)
+## 5a. Empfohlen: „Свържи с Facebook“ (pro Studio, ein Klick)
+
+Einmalig für die Plattform: In der Meta-App das Produkt **Facebook Login for Business** hinzufügen und
+als **Gültige OAuth-Weiterleitungs-URI** `https://deine-adresse/admin/oauth/meta/callback` eintragen.
+Die **App-ID** (App-Einstellungen → Allgemein) als `META_APP_ID` in die `.env` schreiben und den Server neu starten.
+
+Dann pro Studio: Admin → **Интеграции** → **„Свържи с Facebook“** → mit dem Facebook-Konto anmelden,
+das die Seite verwaltet → Berechtigungen bestätigen → Seite auswählen. Page Token, Page ID und das
+verknüpfte Instagram-Konto werden automatisch übernommen, die Seite wird bei der App angemeldet.
+Die Schritte 5 bis 7 entfallen dann.
+
+## 5. Page Access Token holen (pro Studio, manueller Weg)
 
 1. **Messenger → Messenger-API-Einstellungen → Zugriffsschlüssel generieren**: Die Facebook-Seite des
    Studios hinzufügen und auf **Token generieren** klicken. Der Token beginnt mit `EAA…` und läuft nicht ab.

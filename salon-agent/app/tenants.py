@@ -50,6 +50,10 @@ class Registry:
         cal_id = salon["channels"].get("calendar_id", "")
         if self.settings.demo_mode or not cal_id:
             return MemoryCalendar()
+        refresh = salon["secrets"].get("google_refresh_token")
+        if refresh and self.settings.google_client_id:
+            return GoogleCalendar.from_refresh_token(refresh, self.settings.google_client_id,
+                                                     self.settings.google_client_secret, cal_id)
         return GoogleCalendar(self.settings.google_credentials_file, cal_id)
 
     def calendar_for(self, salon: dict) -> Calendar:

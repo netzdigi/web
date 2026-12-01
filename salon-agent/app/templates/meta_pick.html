@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Изберете страница</h1>
+<p class="hint" style="margin-bottom:16px">Асистентката ще отговаря в Messenger на тази страница и в свързания с нея Instagram бизнес профил.</p>
+<form method="post" action="/admin/channels/meta" class="card">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  {% for p in pages %}
+  <label class="pick"><input type="radio" name="page_id" value="{{ p.id }}" {{ 'checked' if p.id == current or loop.first }} required>
+    <span><b>{{ p.name }}</b><small>{% if p.ig_id %}Instagram: @{{ p.ig_name or p.ig_id }}{% else %}Няма свързан Instagram бизнес профил{% endif %}</small></span></label>
+  {% else %}
+  <p>Не намерихме Facebook страници, които управлявате. Проверете дали сте администратор на страницата и опитайте отново.</p>
+  {% endfor %}
+  <p style="margin-top:16px">{% if pages %}<button>Свържи тази страница</button> {% endif %}<a href="/admin/channels">Отказ</a></p>
+</form>
+<style>.pick{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-bottom:1px solid var(--line);font-weight:400;margin:0}.pick input{margin-top:4px;width:18px;height:18px}.pick small{display:block;color:var(--muted)}</style>
+{% endblock %}

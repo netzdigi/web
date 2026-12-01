@@ -36,6 +36,9 @@ class Settings:
     anthropic_api_key: str = ""
     anthropic_model: str = "claude-sonnet-5-5"
     google_credentials_file: str = "./google-service-account.json"
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    meta_app_id: str = ""
     demo_mode: bool = False
     meta_app_secret: str = ""
     meta_verify_token: str = ""
@@ -63,6 +66,9 @@ class Settings:
             anthropic_api_key=e("ANTHROPIC_API_KEY", ""),
             anthropic_model=e("ANTHROPIC_MODEL", "") or "claude-sonnet-5-5",
             google_credentials_file=e("GOOGLE_CREDENTIALS_FILE", "./google-service-account.json"),
+            google_client_id=e("GOOGLE_CLIENT_ID", ""),
+            google_client_secret=e("GOOGLE_CLIENT_SECRET", ""),
+            meta_app_id=e("META_APP_ID", ""),
             demo_mode=_bool(e("DEMO_MODE"), False),
             meta_app_secret=e("META_APP_SECRET", ""),
             meta_verify_token=e("META_VERIFY_TOKEN", ""),
