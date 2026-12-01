@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Вход – Салон Асистент{% endblock %}
+{% block content %}
+<div class="card" style="max-width:420px;margin:40px auto">
+  <h1>Вход</h1>
+  <form method="post" action="/admin/login">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="email">Имейл</label>
+    <input id="email" type="email" name="email" autocomplete="username" required>
+    <label for="password">Парола</label>
+    <input id="password" type="password" name="password" autocomplete="current-password" required>
+    <p><button>Вход</button></p>
+  </form>
+</div>
+{% endblock %}

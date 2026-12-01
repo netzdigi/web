@@ -1,0 +1,37 @@
+# Vorlage für ein Studio: Leistungen, Öffnungszeiten und Regeln.
+# Wird für neue Studios als Startwert benutzt und von `python -m app.cli import-salon` gelesen.
+name: Студио Белла
+slug: bella
+info: |
+  Студио за маникюр и педикюр в центъра на София.
+  Адрес: ул. „Граф Игнатиев“ 12, ет. 1. Има платен паркинг (синя зона) наблизо.
+  Плащане в брой или с карта.
+address: ул. „Граф Игнатиев“ 12, София
+phone: "0888 000 111"
+timezone: Europe/Sofia
+opening_hours:
+  mon: ["09:00", "19:00"]
+  tue: ["09:00", "19:00"]
+  wed: ["09:00", "19:00"]
+  thu: ["09:00", "19:00"]
+  fri: ["09:00", "19:00"]
+  sat: ["10:00", "16:00"]
+  sun: null
+slot_step_minutes: 30
+min_notice_minutes: 120
+max_days_ahead: 45
+buffer_minutes: 0
+followup_enabled: true
+followup_days_min: 25
+followup_days_max: 30
+followup_send_hour: 19
+confirm_channels:
+  viber: true
+  sms: true
+  email: true
+services:
+  - {name: "Маникюр с гел лак", duration: 90, price: "45 лв."}
+  - {name: "Класически маникюр", duration: 45, price: "25 лв."}
+  - {name: "Изграждане с гел", duration: 120, price: "70 лв."}
+  - {name: "Педикюр", duration: 60, price: "40 лв."}
+  - {name: "Сваляне на гел лак", duration: 30, price: "10 лв."}

@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Начало</h1>
+{% if not setup_done %}
+<div class="card">
+  <h2>Настройка</h2>
+  <ul class="check">
+  {% for label, done, link in checklist %}
+    <li class="{{ 'done' if done }}">{{ '✓' if done else '○' }} {% if done %}{{ label }}{% else %}<a href="{{ link }}">{{ label }}</a>{% endif %}</li>
+  {% endfor %}
+  </ul>
+</div>
+{% endif %}
+<div class="grid">
+  <div class="card stat"><b>{{ stats.chats }}</b><span>клиентки писаха (30 дни)</span></div>
+  <div class="card stat"><b>{{ stats.ai_bookings }}</b><span>часа, записани от асистентката</span></div>
+  <div class="card stat"><b>{{ stats.followups }}</b><span>предложения за следващ час</span></div>
+  <div class="card stat"><b>{{ stats.accepted }}</b><span>приети предложения</span></div>
+</div>
+<div class="card">
+  <h2>Чакат ваш отговор</h2>
+  {% if handoffs %}
+  <table><tbody>
+  {% for h in handoffs %}
+    <tr><td><a href="/admin/chats/{{ h.customer_id }}">{{ h.customer_name or 'Клиентка' }}</a> <span class="tag">{{ CHANNEL_LABELS.get(h.channel, h.channel) }}</span></td><td>{{ h.reason }}</td><td>{{ h.created_at | bgdt(tz) }}</td></tr>
+  {% endfor %}
+  </tbody></table>
+  {% else %}<p class="hint">Няма отворени разговори.</p>{% endif %}
+</div>
+<div class="card">
+  <h2>Днес</h2>
+  {% if cal_error %}<div class="warn">{{ cal_error }}</div>{% endif %}
+  {% if events %}
+  <table><tbody>
+  {% for e in events %}<tr><td>{{ e.start.astimezone(tz).strftime('%H:%M') }}–{{ e.end.astimezone(tz).strftime('%H:%M') }}</td><td>{{ e.summary }}</td></tr>{% endfor %}
+  </tbody></table>
+  {% elif not cal_error %}<p class="hint">Няма часове за днес.</p>{% endif %}
+</div>
+{% endblock %}

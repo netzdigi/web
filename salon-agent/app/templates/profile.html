@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Профил</h1>
+<div class="card" style="max-width:480px">
+  <p>{{ user.email }}</p>
+  <form method="post" action="/admin/profile">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="old">Текуща парола</label><input id="old" type="password" name="old" autocomplete="current-password" required>
+    <label for="new">Нова парола (мин. 10 знака)</label><input id="new" type="password" name="new" autocomplete="new-password" required>
+    <label for="again">Нова парола отново</label><input id="again" type="password" name="again" autocomplete="new-password" required>
+    <p><button>Смени паролата</button></p>
+  </form>
+</div>
+{% endblock %}

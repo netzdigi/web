@@ -1,0 +1,125 @@
+# Salon Асистент – KI-Rezeption für mehrere Studios
+
+Eine Plattform, auf der **beliebig viele Beauty-Studios** ihre eigene virtuelle Rezeptionistin haben:
+Sie antwortet Kundinnen **auf Bulgarisch** in Viber, Instagram und Facebook, bucht Termine im
+**Google Calendar** des Studios, schickt **Bestätigungen per Viber, SMS und E-Mail** und schlägt
+**Folgetermine 25–30 Tage später** vor. Jedes Studio hat einen **eigenen Login** im Admin-Bereich.
+
+## Schnell anschauen (ohne Einrichtung)
+
+```bash
+pip install -r requirements.txt
+python -m app.demo
+```
+Dann http://localhost:8000/admin öffnen:
+- Studio-Login: `bella@demo.bg` / `demo-passwort`
+- Super-Admin: `admin@demo.bg` / `demo-passwort`
+
+Der Demo-Server hat Beispieldaten (Termine, Chats, eine offene Übergabe). Nichts wird verschickt.
+Mit gesetztem `ANTHROPIC_API_KEY` antwortet die KI im Demo-Modus echt, sonst mit einem Platzhalter.
+
+Den Agenten im Terminal testen: `python -m app.cli chat` (braucht `ANTHROPIC_API_KEY`).
+Tests: `python -m pytest -q tests` (41 Tests).
+
+Im Admin unter **Разговори** gibt es außerdem einen **Test-Chat**: Das Studio schreibt als Kundin und sieht,
+wie die KI antwortet (es wird nichts verschickt, Buchungen landen aber im Kalender).
+
+## Wer sieht was
+
+| Rolle | Kann |
+|---|---|
+| **Super-Admin** (du) | Studios anlegen, aktivieren/stoppen, in jedes Studio hineinschauen |
+| **Studio** (Inhaberin) | Nur das eigene Studio: Übersicht, Termine, Chats, Kundinnen, Einstellungen, Kanäle |
+
+Die Trennung ist in der Datenbank verankert: Jede Kundin, jede Nachricht und jede Buchung gehört zu
+genau einem Studio, und jede Admin-Abfrage filtert nach dem Studio der eingeloggten Person.
+
+## Der Admin-Bereich (Bulgarisch, für die Studios)
+
+| Seite | Inhalt |
+|---|---|
+| **Начало** (Übersicht) | Einrichtungs-Checkliste, Zahlen der letzten 30 Tage, heutige Termine, offene Übergaben |
+| **Часове** (Termine) | Termine aus Google Calendar für 1/7/14/30 Tage, markiert ob von der KI oder von Hand |
+| **Разговори** (Chats) | Alle Unterhaltungen; Filter „wartet auf Sie“. Im Chat: selbst antworten, KI pausieren/aktivieren, Übergabe als erledigt markieren |
+| **Клиенти** (Kundinnen) | Suche nach Name/Telefon/E-Mail, Anzahl Termine, letzter Termin |
+| **Настройки** (Einstellungen) | Salon-Infos (auch für die KI), Öffnungszeiten, Buchungsregeln, Folgetermin-Tage und Uhrzeit, Bestätigungskanäle, Leistungen mit Dauer und Preis |
+| **Канали** (Kanäle) | Google-Kalender-ID, Viber-Token, Facebook-/Instagram-IDs und Token, SMS-Absender, E-Mail für Benachrichtigungen; Knöpfe „Kalender prüfen“ und „Viber verbinden“; Protokoll der Bestätigungen |
+| **Профил** | Passwort ändern |
+
+Antwortet das Studio selbst im Chat, pausiert die KI für diese Kundin automatisch, damit sich
+beide nicht in die Quere kommen. Bei Instagram/Facebook ist eine Antwort nur bis 24 Stunden nach
+der letzten Nachricht der Kundin möglich (Meta-Regel); die Seite zeigt das an.
+
+## Einrichtung auf einem Server
+
+1. **Server mit HTTPS** (z. B. kleiner VPS, Railway, Render). Docker:
+   `docker build -t salon-agent . && docker run --env-file .env -v salondata:/data -e DATABASE_PATH=/data/salon.db -p 8000:8000 salon-agent`
+   Ohne Docker: `uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8000`
+2. **`.env`** aus `.env.example` erstellen. Wichtig: `APP_SECRET_KEY` (lang, zufällig, danach nie
+   mehr ändern, weil damit die Tokens verschlüsselt sind), `BASE_URL`, `ADMIN_EMAIL`/`ADMIN_PASSWORD`
+   für den ersten Super-Admin.
+3. **Einmal für die ganze Plattform:**
+   - Claude-API-Schlüssel (console.anthropic.com)
+   - Google: Projekt + Calendar API + **ein Service-Account** (JSON-Datei)
+   - Meta: **eine App** mit Messenger + Instagram; Webhook `BASE_URL/webhook/meta`, Abo `messages`;
+     für echte Kundinnen die App-Prüfung (App Review)
+   - Twilio-Konto für SMS, SMTP-Konto für E-Mails
+4. **Pro Studio** (im Admin unter „Всички салони“ anlegen, dann loggt sich die Inhaberin ein):
+   - Google Calendar des Studios mit der E-Mail des Service-Accounts teilen
+     (Recht „Änderungen an Terminen vornehmen“), Kalender-ID eintragen, „Kalender prüfen“
+   - Viber: Bot bei Rakuten Viber beantragen, Token eintragen, „Viber verbinden“
+     (Webhook `BASE_URL/webhook/viber/<studio>` wird automatisch gesetzt)
+   - Facebook-Seite/Instagram mit deiner Meta-App verbinden, Page-ID, Instagram-ID und Page Token eintragen
+   - SMS-Absendername (max. 11 Zeichen, vorher bei Twilio für Bulgarien prüfen)
+
+Alternativ per Kommandozeile: `python -m app.cli create-superadmin EMAIL`, `python -m app.cli run-followups`,
+`python -m app.cli import-salon salon.yaml INHABERIN@EMAIL` (`salon.yaml` ist auch die Vorlage
+für die Beispiel-Leistungen neuer Studios).
+
+## Kosten und Grenzen, die du kennen solltest
+
+- **Claude:** Modell aus `ANTHROPIC_MODEL` (Standard `claude-sonnet-5-5`) mit niedriger Denk-Stufe
+  (`effort: low`) – das reicht für Chat und hält die Kosten klein. Lehnt das Modell eine Anfrage ab,
+  springt serverseitig automatisch ein Ersatzmodell ein (`fallbacks: "default"`); klappt auch das nicht,
+  bekommt die Kundin eine höfliche Standardantwort und das Studio übernimmt.
+
+- **Viber:** neue Bots kosten laut Viber 100 € im Monat pro Bot, plus Gebühr für Nachrichten, die der
+  Bot selbst startet (z. B. Folgetermin am Abend). Antworten im Gespräch sind inklusive. Viber nur
+  für Studios anbieten, die das bezahlen; sonst im Admin Viber-Bestätigungen ausschalten.
+- **Instagram/Facebook:** Nachrichten nur innerhalb von 24 Stunden nach der Kundin; Folgetermine
+  gehen deshalb per SMS/E-Mail.
+- **SMS:** Kyrillische SMS haben 70 Zeichen pro Teil; die Texte sind kurz gehalten.
+- **Absagen/Verschieben** erledigt die KI nicht selbst, sondern übergibt an das Studio.
+- **Ein Server, eine SQLite-Datenbank:** gut für Dutzende Studios. Für deutlich mehr später auf
+  PostgreSQL umstellen.
+
+## Sicherheit
+
+- Passwörter mit scrypt gehasht, Login-Sperre nach 10 Fehlversuchen (10 Min.), Sitzungscookie
+  signiert, alle Formulare mit CSRF-Schutz.
+- Viber- und Meta-Tokens verschlüsselt in der Datenbank, im Admin nie im Klartext angezeigt.
+- Webhooks prüfen die Signatur von Viber bzw. Meta.
+
+## Datenschutz (DSGVO)
+Gespeichert werden Name, Telefon, E-Mail und Chatverlauf der Kundinnen. Du bist Auftragsverarbeiter
+der Studios: Auftragsverarbeitungsvertrag mit jedem Studio, Datenschutzhinweis, Einwilligung bzw.
+Abmeldemöglichkeit für Folgetermin-Nachrichten. Bitte juristisch prüfen lassen.
+
+## Projektstruktur
+
+```
+app/main.py           Webserver, Webhooks (/webhook/viber/<studio>, /webhook/meta)
+app/admin.py          Admin-Bereich (Login, Seiten, Super-Admin)
+app/templates/        HTML-Seiten des Admin-Bereichs (Bulgarisch)
+app/tenants.py        baut pro Studio Agent, Kalender und Versand; tägliche Folgetermine
+app/agent.py          KI-Agent mit bulgarischem System-Prompt und Werkzeugen
+app/booking.py        Buchung, Bestätigungen, Folgetermine
+app/slots.py          freie Termine berechnen, bulgarische Datumsformate
+app/calendar_service.py  Google Calendar (+ Test-Kalender)
+app/messaging.py      Viber, Meta, SMS (Twilio), E-Mail
+app/db.py             Datenbank (Studios, Benutzer, Kundinnen, Chats, Übergaben …)
+app/demo.py           Demo-Server mit Beispieldaten
+app/cli.py            Hilfsbefehle
+salon.yaml            Vorlage für Leistungen/Öffnungszeiten neuer Studios
+tests/                41 automatische Tests
+```

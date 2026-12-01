@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block content %}
+{% set s = salon.settings %}
+<h1>Настройки</h1>
+<form method="post" action="/admin/settings">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<div class="card">
+  <h2>Салон</h2>
+  <label for="name">Име на салона</label><input id="name" type="text" name="name" value="{{ salon.name }}">
+  <div class="row">
+    <div><label for="address">Адрес</label><input id="address" type="text" name="address" value="{{ s.address or '' }}"></div>
+    <div><label for="phone">Телефон</label><input id="phone" type="text" name="phone" value="{{ s.phone or '' }}"></div>
+  </div>
+  <label for="info">Информация за асистентката</label>
+  <textarea id="info" name="info">{{ s.info or '' }}</textarea>
+  <p class="hint">Паркинг, начини на плащане, особености – всичко, което асистентката може да каже на клиентките.</p>
+  <label for="welcome">Поздрав във Viber (по желание)</label><input id="welcome" type="text" name="welcome" value="{{ s.welcome or '' }}">
+</div>
+
+<div class="card">
+  <h2>Работно време</h2>
+  <p class="hint">Оставете празно за почивен ден.</p>
+  {% for key, label in weekdays %}
+  {% set h = (s.opening_hours or {}).get(key) %}
+  <div class="row">
+    <div style="flex:2;align-self:center"><b>{{ label }}</b></div>
+    <div><label for="open_{{ key }}">от</label><input id="open_{{ key }}" type="time" name="open_{{ key }}" value="{{ h[0] if h else '' }}"></div>
+    <div><label for="close_{{ key }}">до</label><input id="close_{{ key }}" type="time" name="close_{{ key }}" value="{{ h[1] if h else '' }}"></div>
+  </div>
+  {% endfor %}
+</div>
+
+<div class="card">
+  <h2>Записване</h2>
+  <div class="row">
+    <div><label for="step">Стъпка между часовете (мин)</label><input id="step" type="number" name="slot_step_minutes" value="{{ s.slot_step_minutes or 30 }}"></div>
+    <div><label for="notice">Най-рано след (мин)</label><input id="notice" type="number" name="min_notice_minutes" value="{{ s.min_notice_minutes if s.min_notice_minutes is not none else 120 }}"></div>
+    <div><label for="ahead">Най-много дни напред</label><input id="ahead" type="number" name="max_days_ahead" value="{{ s.max_days_ahead or 45 }}"></div>
+    <div><label for="buffer">Почивка между клиенти (мин)</label><input id="buffer" type="number" name="buffer_minutes" value="{{ s.buffer_minutes or 0 }}"></div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Следващ час</h2>
+  <label><input type="checkbox" name="followup_enabled" value="1" {{ 'checked' if s.get('followup_enabled', true) }}> Вечерта след посещението предлагай следващ час</label>
+  <div class="row">
+    <div><label for="fmin">След дни (от)</label><input id="fmin" type="number" name="followup_days_min" value="{{ s.followup_days_min or 25 }}"></div>
+    <div><label for="fmax">След дни (до)</label><input id="fmax" type="number" name="followup_days_max" value="{{ s.followup_days_max or 30 }}"></div>
+    <div><label for="fhour">Изпращане в (час)</label><input id="fhour" type="number" name="followup_send_hour" value="{{ s.followup_send_hour or 19 }}"></div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Потвърждения</h2>
+  {% set c = s.confirm_channels or {} %}
+  <label><input type="checkbox" name="confirm_viber" value="1" {{ 'checked' if c.get('viber', true) }}> Viber (само за клиентки от Viber)</label>
+  <label><input type="checkbox" name="confirm_sms" value="1" {{ 'checked' if c.get('sms', true) }}> SMS</label>
+  <label><input type="checkbox" name="confirm_email" value="1" {{ 'checked' if c.get('email', true) }}> Имейл</label>
+</div>
+
+<div class="card">
+  <h2>Услуги</h2>
+  <label for="services">По една на ред: Име | минути | цена</label>
+  <textarea id="services" name="services" style="min-height:200px">{% for x in s.services or [] %}{{ x.name }} | {{ x.duration }} | {{ x.price }}
+{% endfor %}</textarea>
+</div>
+<p><button>Запази</button></p>
+</form>
+{% endblock %}

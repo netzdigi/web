@@ -1,0 +1,41 @@
+from app.db import Database, hash_password, verify_password
+from conftest import make_salon
+
+
+def test_password_hashing():
+    h = hash_password("geheim-123456")
+    assert h.startswith("scrypt$") and "geheim" not in h
+    assert verify_password("geheim-123456", h)
+    assert not verify_password("falsch", h)
+
+
+def test_tokens_are_encrypted_at_rest(db):
+    sid = make_salon(db, viber_token="super-secret-viber")
+    raw = db.one("SELECT secrets FROM salons WHERE id = ?", (sid,))["secrets"]
+    assert "super-secret-viber" not in raw
+    assert db.get_salon(sid)["secrets"]["viber_token"] == "super-secret-viber"
+    # anderer Schlüssel -> nicht lesbar
+    other = Database(":memory:", "anderer-" + "k" * 40)
+    assert other.decrypt(raw) == ""
+    # leere Eingabe überschreibt vorhandenes Token nicht
+    db.update_salon_channels(sid, {}, {"viber_token": ""})
+    assert db.get_salon(sid)["secrets"]["viber_token"] == "super-secret-viber"
+
+
+def test_login_lockout_after_10_failures(db):
+    db.create_user("a@b.bg", "richtig-123456", "superadmin")
+    for _ in range(9):
+        assert db.authenticate("a@b.bg", "falsch")[1] == "invalid"
+    assert db.authenticate("a@b.bg", "falsch")[1] == "locked"
+    assert db.authenticate("a@b.bg", "richtig-123456") == (None, "locked")
+
+
+def test_customers_are_isolated_per_salon(db):
+    a = make_salon(db, "a", "A")
+    b = make_salon(db, "b", "B")
+    ca = db.get_or_create_customer(a, "viber", "same-id", "Ана")
+    cb = db.get_or_create_customer(b, "viber", "same-id", "Бети")
+    assert ca["id"] != cb["id"]
+    assert db.get_customer(ca["id"], b) is None
+    db.update_customer(ca["id"], b, name="Hack")
+    assert db.get_customer(ca["id"], a)["name"] == "Ана"

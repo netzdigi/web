@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Клиенти</h1>
+<form method="get" class="row" style="margin-bottom:16px">
+  <div style="flex:4"><label for="q">Търсене по име, телефон или имейл</label><input id="q" type="text" name="q" value="{{ q }}"></div>
+  <button style="flex:1">Търси</button>
+</form>
+<div class="card scroll">
+  {% if customers %}
+  <table>
+    <thead><tr><th>Име</th><th>Телефон</th><th>Имейл</th><th>Канал</th><th>Часове</th><th>Последен час</th></tr></thead>
+    <tbody>
+    {% for c in customers %}
+      <tr>
+        <td><a href="/admin/chats/{{ c.id }}">{{ c.name or 'Без име' }}</a></td>
+        <td>{{ c.phone }}</td><td>{{ c.email }}</td>
+        <td>{{ CHANNEL_LABELS.get(c.channel, c.channel) }}</td>
+        <td>{{ c.booking_count }}</td>
+        <td>{{ c.last_booking | bgdt(tz) if c.last_booking else '–' }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="hint">Няма намерени клиенти.</p>{% endif %}
+</div>
+{% endblock %}

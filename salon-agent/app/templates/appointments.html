@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Часове</h1>
+<p>{% for d, label in [(1, 'Днес'), (7, '7 дни'), (14, '14 дни'), (30, '30 дни')] %}
+  <a class="btn {{ '' if days == d else 'sec' }}" href="?days={{ d }}">{{ label }}</a>
+{% endfor %}</p>
+{% if error %}<div class="warn">{{ error }}</div>{% endif %}
+<div class="card scroll">
+  {% if rows %}
+  <table>
+    <thead><tr><th>Кога</th><th>Час</th><th>Описание</th><th>Записан от</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td>{{ r.event.start | bgdt(tz) }}</td>
+        <td>{{ r.event.start.astimezone(tz).strftime('%H:%M') }}–{{ r.event.end.astimezone(tz).strftime('%H:%M') }}</td>
+        <td>{{ r.event.summary }}</td>
+        <td>{% if r.ai %}<span class="tag ai">асистентката</span>{% else %}<span class="tag">ръчно</span>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% elif not error %}<p class="hint">Няма часове в този период.</p>{% endif %}
+</div>
+{% endblock %}

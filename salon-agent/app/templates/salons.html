@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Всички салони</h1>
+<div class="card scroll">
+  {% if salons %}
+  <table>
+    <thead><tr><th>Салон</th><th>Адрес</th><th>Вход</th><th>Статус</th><th></th></tr></thead>
+    <tbody>
+    {% for s in salons %}
+      <tr>
+        <td>{{ s.name }}</td><td>{{ s.slug }}</td><td>{{ s.owners }}</td>
+        <td>
+          <form class="inline" method="post" action="/admin/salons/{{ s.id }}/active">
+            <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="active" value="{{ '0' if s.active else '1' }}">
+            {% if s.active %}<span class="tag ok">активен</span> <button class="link">спри</button>{% else %}<span class="tag err">спрян</span> <button class="link">активирай</button>{% endif %}
+          </form>
+        </td>
+        <td><form class="inline" method="post" action="/admin/salons/{{ s.id }}/enter"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sec">Влез</button></form></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="hint">Още няма салони.</p>{% endif %}
+</div>
+<div class="card" style="max-width:640px">
+  <h2>Нов салон</h2>
+  <form method="post" action="/admin/salons">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="row">
+      <div><label for="name">Име</label><input id="name" type="text" name="name" required></div>
+      <div><label for="slug">Адрес (латиница)</label><input id="slug" type="text" name="slug" pattern="[a-z0-9][a-z0-9\-]{1,40}" required></div>
+    </div>
+    <div class="row">
+      <div><label for="email">Имейл на собственика</label><input id="email" type="email" name="email" required></div>
+      <div><label for="password">Начална парола (мин. 10)</label><input id="password" type="text" name="password" minlength="10" required></div>
+    </div>
+    <p class="hint">Новият салон получава примерните услуги и работно време от salon.yaml.</p>
+    <p><button>Създай</button></p>
+  </form>
+</div>
+{% endblock %}

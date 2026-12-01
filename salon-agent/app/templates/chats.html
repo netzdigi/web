@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Разговори</h1>
+<div class="row" style="margin-bottom:16px">
+  <p style="flex:2">
+    <a class="btn {{ 'sec' if waiting }}" href="/admin/chats">Всички</a>
+    <a class="btn {{ 'sec' if not waiting }}" href="/admin/chats?waiting=1">Чакат вас</a>
+  </p>
+  <form method="post" action="/admin/test-chat" style="flex:3">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="t">Пробвайте асистентката (тест чат, нищо не се изпраща)</label>
+    <div class="row"><input id="t" type="text" name="text" placeholder="Здравейте, искам маникюр в петък" style="flex:3"><button style="flex:1">Изпрати</button></div>
+  </form>
+</div>
+<div class="card scroll">
+  {% if chats %}
+  <table>
+    <thead><tr><th>Клиентка</th><th>Последно съобщение</th><th>Кога</th><th></th></tr></thead>
+    <tbody>
+    {% for c in chats %}
+      <tr>
+        <td><a href="/admin/chats/{{ c.id }}">{{ c.name or 'Без име' }}</a><br><span class="tag">{{ CHANNEL_LABELS.get(c.channel, c.channel) }}</span></td>
+        <td>{{ c.last_text[:120] }}</td>
+        <td>{{ c.last_at | bgdt(tz) }}</td>
+        <td>{% if c.open_handoffs %}<span class="tag wait">чака вас</span>{% elif c.ai_paused %}<span class="tag">асистентката е на пауза</span>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="hint">Още няма разговори.</p>{% endif %}
+</div>
+{% endblock %}

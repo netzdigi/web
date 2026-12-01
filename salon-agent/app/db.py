@@ -1,0 +1,474 @@
+"""SQLite-Datenbank: Studios, Benutzer, Kundinnen, Nachrichten, Buchungen, Folgetermine, Übergaben.
+
+Jede Tabelle mit Kundendaten hat eine Spalte salon_id; Abfragen für ein Studio filtern immer danach.
+Tokens (Viber, Meta) werden mit Fernet verschlüsselt, Passwörter mit scrypt gehasht.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import os
+import sqlite3
+import threading
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from cryptography.fernet import Fernet, InvalidToken
+
+SECRET_FIELDS = ("viber_token", "meta_page_token")
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS salons (
+    id INTEGER PRIMARY KEY,
+    slug TEXT UNIQUE NOT NULL,
+    name TEXT NOT NULL,
+    active INTEGER NOT NULL DEFAULT 1,
+    settings TEXT NOT NULL DEFAULT '{}',
+    channels TEXT NOT NULL DEFAULT '{}',
+    secrets TEXT NOT NULL DEFAULT '{}',
+    meta_page_id TEXT,
+    meta_ig_id TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY,
+    email TEXT UNIQUE NOT NULL,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('superadmin', 'salon')),
+    salon_id INTEGER REFERENCES salons(id),
+    failed_logins INTEGER NOT NULL DEFAULT 0,
+    locked_until TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS customers (
+    id INTEGER PRIMARY KEY,
+    salon_id INTEGER NOT NULL REFERENCES salons(id),
+    channel TEXT NOT NULL,
+    channel_user_id TEXT NOT NULL,
+    name TEXT NOT NULL DEFAULT '',
+    phone TEXT NOT NULL DEFAULT '',
+    email TEXT NOT NULL DEFAULT '',
+    ai_paused INTEGER NOT NULL DEFAULT 0,
+    last_inbound_at TEXT,
+    created_at TEXT NOT NULL,
+    UNIQUE (salon_id, channel, channel_user_id)
+);
+CREATE TABLE IF NOT EXISTS messages (
+    id INTEGER PRIMARY KEY,
+    salon_id INTEGER NOT NULL REFERENCES salons(id),
+    customer_id INTEGER NOT NULL REFERENCES customers(id),
+    direction TEXT NOT NULL CHECK (direction IN ('in', 'out')),
+    author TEXT NOT NULL CHECK (author IN ('customer', 'ai', 'staff', 'system')),
+    text TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_messages_customer ON messages (salon_id, customer_id, id);
+CREATE TABLE IF NOT EXISTS bookings (
+    id INTEGER PRIMARY KEY,
+    salon_id INTEGER NOT NULL REFERENCES salons(id),
+    customer_id INTEGER REFERENCES customers(id),
+    service TEXT NOT NULL,
+    start TEXT NOT NULL,
+    end TEXT NOT NULL,
+    event_id TEXT,
+    source TEXT NOT NULL DEFAULT 'ai',
+    status TEXT NOT NULL DEFAULT 'booked',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_bookings_salon ON bookings (salon_id, start);
+CREATE TABLE IF NOT EXISTS followups (
+    id INTEGER PRIMARY KEY,
+    salon_id INTEGER NOT NULL REFERENCES salons(id),
+    customer_id INTEGER NOT NULL REFERENCES customers(id),
+    booking_id INTEGER NOT NULL REFERENCES bookings(id),
+    due_at TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    options TEXT NOT NULL DEFAULT '[]',
+    channel TEXT,
+    sent_at TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS handoffs (
+    id INTEGER PRIMARY KEY,
+    salon_id INTEGER NOT NULL REFERENCES salons(id),
+    customer_id INTEGER NOT NULL REFERENCES customers(id),
+    reason TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open',
+    created_at TEXT NOT NULL,
+    resolved_at TEXT
+);
+CREATE TABLE IF NOT EXISTS deliveries (
+    id INTEGER PRIMARY KEY,
+    salon_id INTEGER NOT NULL REFERENCES salons(id),
+    customer_id INTEGER,
+    channel TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    recipient TEXT NOT NULL,
+    ok INTEGER NOT NULL,
+    error TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+"""
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def iso(dt: datetime) -> str:
+    return dt.isoformat(timespec="seconds")
+
+
+def parse_iso(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    dt = datetime.fromisoformat(value)
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+# --- Passwörter -------------------------------------------------------------
+
+def hash_password(password: str) -> str:
+    salt = os.urandom(16)
+    digest = hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1, dklen=32)
+    return "scrypt$" + base64.b64encode(salt).decode() + "$" + base64.b64encode(digest).decode()
+
+
+def verify_password(password: str, stored: str) -> bool:
+    try:
+        scheme, salt_b64, digest_b64 = stored.split("$")
+        if scheme != "scrypt":
+            return False
+        salt = base64.b64decode(salt_b64)
+        expected = base64.b64decode(digest_b64)
+    except ValueError:
+        return False
+    digest = hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1, dklen=len(expected))
+    return hmac.compare_digest(digest, expected)
+
+
+def fernet_from_secret(secret: str) -> Fernet:
+    key = base64.urlsafe_b64encode(hashlib.sha256(("salon-fernet:" + secret).encode()).digest())
+    return Fernet(key)
+
+
+class Database:
+    LOCK_AFTER = 10
+    LOCK_MINUTES = 10
+
+    def __init__(self, path: str, secret_key: str):
+        self.path = path
+        self._lock = threading.RLock()
+        self.conn = sqlite3.connect(path, check_same_thread=False)
+        self.conn.row_factory = sqlite3.Row
+        self.conn.execute("PRAGMA foreign_keys = ON")
+        if path != ":memory:":
+            self.conn.execute("PRAGMA journal_mode = WAL")
+        self.conn.executescript(SCHEMA)
+        self.fernet = fernet_from_secret(secret_key)
+
+    # --- Hilfsfunktionen ---------------------------------------------------
+    def execute(self, sql: str, params: tuple | list = ()) -> sqlite3.Cursor:
+        with self._lock:
+            cur = self.conn.execute(sql, params)
+            self.conn.commit()
+            return cur
+
+    def one(self, sql: str, params: tuple | list = ()) -> dict | None:
+        with self._lock:
+            row = self.conn.execute(sql, params).fetchone()
+        return dict(row) if row else None
+
+    def all(self, sql: str, params: tuple | list = ()) -> list[dict]:
+        with self._lock:
+            return [dict(r) for r in self.conn.execute(sql, params).fetchall()]
+
+    def encrypt(self, value: str) -> str:
+        return self.fernet.encrypt(value.encode()).decode() if value else ""
+
+    def decrypt(self, value: str) -> str:
+        if not value:
+            return ""
+        try:
+            return self.fernet.decrypt(value.encode()).decode()
+        except InvalidToken:
+            return ""
+
+    # --- Studios -----------------------------------------------------------
+    def create_salon(self, slug: str, name: str, settings: dict | None = None) -> int:
+        settings = dict(settings or {})
+        settings.setdefault("name", name)
+        cur = self.execute(
+            "INSERT INTO salons (slug, name, settings, created_at) VALUES (?, ?, ?, ?)",
+            (slug, name, json.dumps(settings, ensure_ascii=False), iso(utcnow())),
+        )
+        return cur.lastrowid
+
+    def get_salon(self, salon_id: int) -> dict | None:
+        row = self.one("SELECT * FROM salons WHERE id = ?", (salon_id,))
+        return self._salon(row)
+
+    def get_salon_by_slug(self, slug: str) -> dict | None:
+        return self._salon(self.one("SELECT * FROM salons WHERE slug = ?", (slug,)))
+
+    def get_salon_by_meta_id(self, meta_id: str) -> dict | None:
+        row = self.one(
+            "SELECT * FROM salons WHERE meta_page_id = ? OR meta_ig_id = ?", (meta_id, meta_id)
+        )
+        return self._salon(row)
+
+    def list_salons(self) -> list[dict]:
+        return [self._salon(r) for r in self.all("SELECT * FROM salons ORDER BY name")]
+
+    def _salon(self, row: dict | None) -> dict | None:
+        if row is None:
+            return None
+        row["settings"] = json.loads(row["settings"] or "{}")
+        row["channels"] = json.loads(row["channels"] or "{}")
+        enc = json.loads(row.pop("secrets") or "{}")
+        row["secrets"] = {k: self.decrypt(v) for k, v in enc.items()}
+        row["active"] = bool(row["active"])
+        return row
+
+    def update_salon_settings(self, salon_id: int, settings: dict, name: str | None = None) -> None:
+        if name:
+            settings["name"] = name
+            self.execute("UPDATE salons SET name = ? WHERE id = ?", (name, salon_id))
+        self.execute(
+            "UPDATE salons SET settings = ? WHERE id = ?",
+            (json.dumps(settings, ensure_ascii=False), salon_id),
+        )
+
+    def update_salon_channels(self, salon_id: int, channels: dict, secrets: dict | None = None) -> None:
+        """Speichert Kanal-Einstellungen. Leere Secrets überschreiben vorhandene nicht."""
+        salon = self.get_salon(salon_id)
+        stored = json.loads(self.one("SELECT secrets FROM salons WHERE id = ?", (salon_id,))["secrets"] or "{}")
+        for key, value in (secrets or {}).items():
+            if key in SECRET_FIELDS and value:
+                stored[key] = self.encrypt(value)
+        merged = {**salon["channels"], **channels}
+        self.execute(
+            "UPDATE salons SET channels = ?, secrets = ?, meta_page_id = ?, meta_ig_id = ? WHERE id = ?",
+            (
+                json.dumps(merged, ensure_ascii=False),
+                json.dumps(stored),
+                merged.get("meta_page_id") or None,
+                merged.get("meta_ig_id") or None,
+                salon_id,
+            ),
+        )
+
+    def set_salon_active(self, salon_id: int, active: bool) -> None:
+        self.execute("UPDATE salons SET active = ? WHERE id = ?", (int(active), salon_id))
+
+    # --- Benutzer ----------------------------------------------------------
+    def create_user(self, email: str, password: str, role: str, salon_id: int | None = None) -> int:
+        cur = self.execute(
+            "INSERT INTO users (email, password_hash, role, salon_id, created_at) VALUES (?, ?, ?, ?, ?)",
+            (email.strip().lower(), hash_password(password), role, salon_id, iso(utcnow())),
+        )
+        return cur.lastrowid
+
+    def get_user(self, user_id: int) -> dict | None:
+        return self.one("SELECT * FROM users WHERE id = ?", (user_id,))
+
+    def get_user_by_email(self, email: str) -> dict | None:
+        return self.one("SELECT * FROM users WHERE email = ?", (email.strip().lower(),))
+
+    def users_for_salon(self, salon_id: int) -> list[dict]:
+        return self.all("SELECT id, email FROM users WHERE salon_id = ?", (salon_id,))
+
+    def set_password(self, user_id: int, password: str) -> None:
+        self.execute("UPDATE users SET password_hash = ? WHERE id = ?", (hash_password(password), user_id))
+
+    def authenticate(self, email: str, password: str) -> tuple[dict | None, str]:
+        """Gibt (user, fehler) zurück. Fehler: '' | 'invalid' | 'locked'."""
+        user = self.get_user_by_email(email)
+        if not user:
+            verify_password(password, hash_password("x"))  # gleiche Laufzeit
+            return None, "invalid"
+        locked = parse_iso(user["locked_until"])
+        if locked and locked > utcnow():
+            return None, "locked"
+        if not verify_password(password, user["password_hash"]):
+            fails = user["failed_logins"] + 1
+            until = iso(utcnow() + timedelta(minutes=self.LOCK_MINUTES)) if fails >= self.LOCK_AFTER else None
+            self.execute(
+                "UPDATE users SET failed_logins = ?, locked_until = ? WHERE id = ?",
+                (0 if until else fails, until, user["id"]),
+            )
+            return None, "locked" if until else "invalid"
+        self.execute("UPDATE users SET failed_logins = 0, locked_until = NULL WHERE id = ?", (user["id"],))
+        return user, ""
+
+    # --- Kundinnen ---------------------------------------------------------
+    def get_or_create_customer(self, salon_id: int, channel: str, channel_user_id: str, name: str = "") -> dict:
+        row = self.one(
+            "SELECT * FROM customers WHERE salon_id = ? AND channel = ? AND channel_user_id = ?",
+            (salon_id, channel, channel_user_id),
+        )
+        if row:
+            if name and not row["name"]:
+                self.update_customer(row["id"], salon_id, name=name)
+                row["name"] = name
+            return row
+        cur = self.execute(
+            "INSERT INTO customers (salon_id, channel, channel_user_id, name, created_at) VALUES (?, ?, ?, ?, ?)",
+            (salon_id, channel, channel_user_id, name or "", iso(utcnow())),
+        )
+        return self.get_customer(cur.lastrowid, salon_id)
+
+    def get_customer(self, customer_id: int, salon_id: int) -> dict | None:
+        return self.one("SELECT * FROM customers WHERE id = ? AND salon_id = ?", (customer_id, salon_id))
+
+    def update_customer(self, customer_id: int, salon_id: int, **fields: Any) -> None:
+        allowed = {"name", "phone", "email", "ai_paused", "last_inbound_at"}
+        fields = {k: v for k, v in fields.items() if k in allowed}
+        if not fields:
+            return
+        sets = ", ".join(f"{k} = ?" for k in fields)
+        self.execute(
+            f"UPDATE customers SET {sets} WHERE id = ? AND salon_id = ?",
+            (*fields.values(), customer_id, salon_id),
+        )
+
+    def search_customers(self, salon_id: int, query: str = "") -> list[dict]:
+        like = f"%{query.strip()}%"
+        return self.all(
+            """SELECT c.*,
+                      (SELECT COUNT(*) FROM bookings b WHERE b.customer_id = c.id AND b.status = 'booked') AS booking_count,
+                      (SELECT MAX(start) FROM bookings b WHERE b.customer_id = c.id AND b.status = 'booked') AS last_booking
+               FROM customers c
+               WHERE c.salon_id = ? AND (c.name LIKE ? OR c.phone LIKE ? OR c.email LIKE ?)
+               ORDER BY c.id DESC LIMIT 200""",
+            (salon_id, like, like, like),
+        )
+
+    # --- Nachrichten -------------------------------------------------------
+    def add_message(self, salon_id: int, customer_id: int, direction: str, author: str, text: str) -> int:
+        now = iso(utcnow())
+        cur = self.execute(
+            "INSERT INTO messages (salon_id, customer_id, direction, author, text, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (salon_id, customer_id, direction, author, text, now),
+        )
+        if direction == "in":
+            self.update_customer(customer_id, salon_id, last_inbound_at=now)
+        return cur.lastrowid
+
+    def recent_messages(self, salon_id: int, customer_id: int, limit: int = 30) -> list[dict]:
+        rows = self.all(
+            "SELECT * FROM messages WHERE salon_id = ? AND customer_id = ? ORDER BY id DESC LIMIT ?",
+            (salon_id, customer_id, limit),
+        )
+        return list(reversed(rows))
+
+    def conversations(self, salon_id: int, waiting_only: bool = False) -> list[dict]:
+        sql = """SELECT c.*, m.text AS last_text, m.created_at AS last_at, m.author AS last_author,
+                        (SELECT COUNT(*) FROM handoffs h WHERE h.customer_id = c.id AND h.status = 'open') AS open_handoffs
+                 FROM customers c
+                 JOIN messages m ON m.id = (SELECT MAX(id) FROM messages WHERE customer_id = c.id)
+                 WHERE c.salon_id = ?"""
+        if waiting_only:
+            sql += " AND (c.ai_paused = 1 OR EXISTS (SELECT 1 FROM handoffs h WHERE h.customer_id = c.id AND h.status = 'open'))"
+        sql += " ORDER BY m.id DESC LIMIT 200"
+        return self.all(sql, (salon_id,))
+
+    # --- Buchungen ---------------------------------------------------------
+    def add_booking(self, salon_id: int, customer_id: int | None, service: str, start: datetime,
+                    end: datetime, event_id: str | None, source: str = "ai") -> int:
+        cur = self.execute(
+            "INSERT INTO bookings (salon_id, customer_id, service, start, end, event_id, source, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (salon_id, customer_id, service, iso(start), iso(end), event_id, source, iso(utcnow())),
+        )
+        return cur.lastrowid
+
+    def get_booking(self, booking_id: int, salon_id: int) -> dict | None:
+        return self.one("SELECT * FROM bookings WHERE id = ? AND salon_id = ?", (booking_id, salon_id))
+
+    def future_bookings(self, salon_id: int, customer_id: int, after: datetime) -> list[dict]:
+        return self.all(
+            "SELECT * FROM bookings WHERE salon_id = ? AND customer_id = ? AND status = 'booked' AND start > ? ORDER BY start",
+            (salon_id, customer_id, iso(after)),
+        )
+
+    def bookings_by_event(self, salon_id: int) -> dict[str, dict]:
+        rows = self.all("SELECT * FROM bookings WHERE salon_id = ? AND event_id IS NOT NULL", (salon_id,))
+        return {r["event_id"]: r for r in rows}
+
+    def count_bookings_since(self, salon_id: int, since: datetime, source: str | None = None) -> int:
+        sql = "SELECT COUNT(*) AS n FROM bookings WHERE salon_id = ? AND created_at >= ? AND status = 'booked'"
+        params: list = [salon_id, iso(since)]
+        if source:
+            sql += " AND source = ?"
+            params.append(source)
+        return self.one(sql, params)["n"]
+
+    # --- Folgetermine ------------------------------------------------------
+    def add_followup(self, salon_id: int, customer_id: int, booking_id: int, due_at: datetime) -> int:
+        cur = self.execute(
+            "INSERT INTO followups (salon_id, customer_id, booking_id, due_at, created_at) VALUES (?, ?, ?, ?, ?)",
+            (salon_id, customer_id, booking_id, iso(due_at), iso(utcnow())),
+        )
+        return cur.lastrowid
+
+    def due_followups(self, salon_id: int, now: datetime) -> list[dict]:
+        return self.all(
+            "SELECT * FROM followups WHERE salon_id = ? AND status = 'pending' AND due_at <= ? ORDER BY due_at",
+            (salon_id, iso(now)),
+        )
+
+    def open_offer(self, salon_id: int, customer_id: int) -> dict | None:
+        row = self.one(
+            "SELECT * FROM followups WHERE salon_id = ? AND customer_id = ? AND status = 'sent' ORDER BY id DESC LIMIT 1",
+            (salon_id, customer_id),
+        )
+        if row:
+            row["options"] = json.loads(row["options"])
+        return row
+
+    def update_followup(self, followup_id: int, salon_id: int, status: str,
+                        options: list | None = None, channel: str | None = None) -> None:
+        if options is not None:
+            self.execute(
+                "UPDATE followups SET status = ?, options = ?, channel = ?, sent_at = ? WHERE id = ? AND salon_id = ?",
+                (status, json.dumps(options), channel, iso(utcnow()), followup_id, salon_id),
+            )
+        else:
+            self.execute("UPDATE followups SET status = ? WHERE id = ? AND salon_id = ?", (status, followup_id, salon_id))
+
+    # --- Übergaben ---------------------------------------------------------
+    def add_handoff(self, salon_id: int, customer_id: int, reason: str) -> int:
+        cur = self.execute(
+            "INSERT INTO handoffs (salon_id, customer_id, reason, created_at) VALUES (?, ?, ?, ?)",
+            (salon_id, customer_id, reason, iso(utcnow())),
+        )
+        return cur.lastrowid
+
+    def open_handoffs(self, salon_id: int, customer_id: int | None = None) -> list[dict]:
+        sql = """SELECT h.*, c.name AS customer_name, c.channel FROM handoffs h
+                 JOIN customers c ON c.id = h.customer_id
+                 WHERE h.salon_id = ? AND h.status = 'open'"""
+        params: list = [salon_id]
+        if customer_id is not None:
+            sql += " AND h.customer_id = ?"
+            params.append(customer_id)
+        return self.all(sql + " ORDER BY h.id DESC", params)
+
+    def resolve_handoffs(self, salon_id: int, customer_id: int) -> None:
+        self.execute(
+            "UPDATE handoffs SET status = 'resolved', resolved_at = ? WHERE salon_id = ? AND customer_id = ? AND status = 'open'",
+            (iso(utcnow()), salon_id, customer_id),
+        )
+
+    # --- Versandprotokoll --------------------------------------------------
+    def log_delivery(self, salon_id: int, customer_id: int | None, channel: str, kind: str,
+                     recipient: str, ok: bool, error: str = "") -> None:
+        self.execute(
+            "INSERT INTO deliveries (salon_id, customer_id, channel, kind, recipient, ok, error, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (salon_id, customer_id, channel, kind, recipient, int(ok), error[:500], iso(utcnow())),
+        )
+
+    def deliveries(self, salon_id: int, limit: int = 50) -> list[dict]:
+        return self.all("SELECT * FROM deliveries WHERE salon_id = ? ORDER BY id DESC LIMIT ?", (salon_id, limit))

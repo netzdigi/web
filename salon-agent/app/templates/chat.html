@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block content %}
+<p><a href="/admin/chats">← Разговори</a></p>
+<h1>{{ customer.name or 'Без име' }} <span class="tag">{{ CHANNEL_LABELS.get(customer.channel, customer.channel) }}</span></h1>
+<p class="hint">{% if customer.phone %}Телефон: {{ customer.phone }} · {% endif %}{% if customer.email %}Имейл: {{ customer.email }}{% endif %}</p>
+
+{% for h in handoffs %}
+<div class="warn">Асистентката предаде разговора: {{ h.reason }}
+  <form class="inline" method="post" action="/admin/chats/{{ customer.id }}/resolve"><input type="hidden" name="csrf" value="{{ csrf }}"> <button class="link">Отбележи като решено</button></form>
+</div>
+{% endfor %}
+
+<div class="card">
+  <div class="msgs">
+  {% for m in messages %}
+    <div class="msg {{ m.direction }} {{ 'staff' if m.author == 'staff' }}">{{ m.text }}<small>{{ {'customer': 'клиентка', 'ai': 'асистентка', 'staff': 'салон', 'system': 'автоматично'}[m.author] }} · {{ m.created_at | bgdt(tz) }}</small></div>
+  {% else %}
+    <p class="hint">Няма съобщения.</p>
+  {% endfor %}
+  </div>
+</div>
+
+{% if customer.channel == 'test' %}
+<div class="card">
+  <form method="post" action="/admin/test-chat">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="text">Пишете като клиентка</label>
+    <div class="row"><input id="text" type="text" name="text" autofocus style="flex:4"><button style="flex:1">Изпрати</button></div>
+  </form>
+  <form method="post" action="/admin/test-chat" style="margin-top:8px">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="reset" value="1">
+    <button class="sec">Нов тест разговор</button>
+  </form>
+  <p class="hint">Тестовите записвания влизат в календара. Изтрийте ги там след теста.</p>
+</div>
+{% else %}
+<div class="card">
+  {% if meta_closed %}<div class="warn">Минаха повече от 24 часа от последното съобщение на клиентката. Meta не позволява отговор, докато тя не пише отново – обадете се или пишете по SMS.</div>{% endif %}
+  <form method="post" action="/admin/chats/{{ customer.id }}/reply">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="reply">Вашият отговор</label>
+    <textarea id="reply" name="text" required {{ 'disabled' if meta_closed }}></textarea>
+    <p class="hint">Когато отговорите вие, асистентката спира да пише на тази клиентка.</p>
+    <p><button {{ 'disabled' if meta_closed }}>Изпрати</button></p>
+  </form>
+  <form method="post" action="/admin/chats/{{ customer.id }}/ai">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {% if customer.ai_paused %}
+      <input type="hidden" name="paused" value="0"><button class="sec">Асистентката да отговаря отново</button>
+    {% else %}
+      <input type="hidden" name="paused" value="1"><button class="sec">Спри асистентката за тази клиентка</button>
+    {% endif %}
+  </form>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block content %}
+{% set ch = salon.channels %}
+<h1>Канали</h1>
+<form method="post" action="/admin/channels">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<div class="card">
+  <h2>Google Calendar</h2>
+  <label for="calendar_id">ID на календара</label>
+  <input id="calendar_id" type="text" name="calendar_id" value="{{ ch.calendar_id or '' }}" placeholder="xxxx@group.calendar.google.com">
+  <p class="hint">В Google Calendar: Настройки на календара → Интегриране на календара. Споделете календара с имейла на service account с право „Извършване на промени в събитията“.</p>
+</div>
+<div class="card">
+  <h2>Viber</h2>
+  <label for="viber_token">Viber токен {% if salon.secrets.viber_token %}<span class="tag ok">запазен</span>{% endif %}</label>
+  <input id="viber_token" type="password" name="viber_token" autocomplete="off" placeholder="{{ 'оставете празно, за да не се променя' if salon.secrets.viber_token else '' }}">
+  <p class="hint">Webhook: {{ viber_webhook }}</p>
+</div>
+<div class="card">
+  <h2>Facebook и Instagram</h2>
+  <div class="row">
+    <div><label for="meta_page_id">Facebook Page ID</label><input id="meta_page_id" type="text" name="meta_page_id" value="{{ ch.meta_page_id or '' }}"></div>
+    <div><label for="meta_ig_id">Instagram ID</label><input id="meta_ig_id" type="text" name="meta_ig_id" value="{{ ch.meta_ig_id or '' }}"></div>
+  </div>
+  <label for="meta_page_token">Page Access Token {% if salon.secrets.meta_page_token %}<span class="tag ok">запазен</span>{% endif %}</label>
+  <input id="meta_page_token" type="password" name="meta_page_token" autocomplete="off" placeholder="{{ 'оставете празно, за да не се променя' if salon.secrets.meta_page_token else '' }}">
+  <p class="hint">Webhook на платформата: {{ meta_webhook }}</p>
+</div>
+<div class="card">
+  <h2>SMS и имейл</h2>
+  <div class="row">
+    <div><label for="sms_sender">SMS подател (до 11 знака)</label><input id="sms_sender" type="text" name="sms_sender" maxlength="11" value="{{ ch.sms_sender or '' }}"></div>
+    <div><label for="notify_email">Имейл за известия към салона</label><input id="notify_email" type="email" name="notify_email" value="{{ ch.notify_email or '' }}"></div>
+  </div>
+</div>
+<p><button>Запази</button></p>
+</form>
+
+<div class="card">
+  <h2>Проверка</h2>
+  <form class="inline" method="post" action="/admin/channels/check-calendar"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sec">Провери календара</button></form>
+  <form class="inline" method="post" action="/admin/channels/viber-connect"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sec">Свържи Viber</button></form>
+</div>
+
+<div class="card scroll">
+  <h2>Изпратени съобщения</h2>
+  {% if deliveries %}
+  <table>
+    <thead><tr><th>Кога</th><th>Канал</th><th>Вид</th><th>До</th><th>Статус</th></tr></thead>
+    <tbody>
+    {% for d in deliveries %}
+      <tr>
+        <td>{{ d.created_at | bgdt(tz) }}</td><td>{{ d.channel }}</td><td>{{ STATUS_LABELS.get(d.kind, d.kind) }}</td><td>{{ d.recipient }}</td>
+        <td>{% if d.ok %}<span class="tag ok">изпратено</span>{% else %}<span class="tag err">грешка</span> {{ d.error }}{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="hint">Още няма изпратени съобщения.</p>{% endif %}
+</div>
+{% endblock %}

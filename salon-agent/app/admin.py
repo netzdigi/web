@@ -1,0 +1,539 @@
+"""Admin-Bereich (Bulgarisch). Mandanten-Trennung über ctx(), CSRF über form_checked()."""
+from __future__ import annotations
+
+import re
+import secrets
+from datetime import timedelta
+from pathlib import Path
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.templating import Jinja2Templates
+
+from .db import iso, parse_iso, utcnow
+from .slots import WEEKDAY_KEYS, WEEKDAYS_BG, format_dt_bg
+
+router = APIRouter(prefix="/admin")
+templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+
+CHANNEL_LABELS = {"viber": "Viber", "facebook": "Facebook", "instagram": "Instagram", "test": "Тест"}
+STATUS_LABELS = {"confirmation": "потвърждение", "followup": "следващ час", "notification": "известие",
+                 "reply": "отговор", "staff": "отговор от салона"}
+
+
+def _fmt_local(value, tz=None):
+    dt = parse_iso(value) if isinstance(value, str) else value
+    if not dt:
+        return ""
+    return format_dt_bg(dt, tz)
+
+
+templates.env.filters["bgdt"] = _fmt_local
+templates.env.globals["CHANNEL_LABELS"] = CHANNEL_LABELS
+templates.env.globals["STATUS_LABELS"] = STATUS_LABELS
+
+
+# --- Hilfen -----------------------------------------------------------------
+
+def _redirect(url: str) -> RedirectResponse:
+    return RedirectResponse(url, status_code=303)
+
+
+def _go(url: str) -> HTTPException:
+    return HTTPException(status_code=303, headers={"Location": url})
+
+
+def _db(request: Request):
+    return request.app.state.db
+
+
+def _registry(request: Request):
+    return request.app.state.registry
+
+
+def current_user(request: Request) -> dict | None:
+    uid = request.session.get("uid")
+    return _db(request).get_user(uid) if uid else None
+
+
+def ctx(request: Request, need_salon: bool = True) -> tuple[dict, int | None]:
+    """(user, salon_id). Studio-Benutzer sehen nur ihr Studio; der Super-Admin das gewählte."""
+    user = current_user(request)
+    if not user:
+        raise _go("/admin/login")
+    if user["role"] == "salon":
+        salon_id = user["salon_id"]
+    else:
+        salon_id = request.session.get("acting_salon")
+        if salon_id and not _db(request).get_salon(salon_id):
+            salon_id = None
+    if need_salon and not salon_id:
+        raise _go("/admin/salons")
+    return user, salon_id
+
+
+def require_superadmin(request: Request) -> dict:
+    user, _ = ctx(request, need_salon=False)
+    if user["role"] != "superadmin":
+        raise HTTPException(status_code=403)
+    return user
+
+
+def csrf_token(request: Request) -> str:
+    token = request.session.get("csrf")
+    if not token:
+        token = secrets.token_urlsafe(32)
+        request.session["csrf"] = token
+    return token
+
+
+async def form_checked(request: Request):
+    form = await request.form()
+    expected = request.session.get("csrf")
+    if not expected or not secrets.compare_digest(str(form.get("csrf", "")), expected):
+        raise HTTPException(status_code=400, detail="Невалидна форма. Презаредете страницата.")
+    return form
+
+
+def flash(request: Request, text: str, kind: str = "ok") -> None:
+    request.session["flash"] = {"text": text, "kind": kind}
+
+
+def render(request: Request, name: str, active: str = "", **context) -> HTMLResponse:
+    user = current_user(request)
+    salon = None
+    if user:
+        sid = user["salon_id"] if user["role"] == "salon" else request.session.get("acting_salon")
+        salon = _db(request).get_salon(sid) if sid else None
+    tenant_tz = None
+    if salon:
+        from zoneinfo import ZoneInfo
+
+        tenant_tz = ZoneInfo(salon["settings"].get("timezone") or "Europe/Sofia")
+    return templates.TemplateResponse(request, name, {
+        "user": user, "salon": salon, "active": active, "tz": tenant_tz,
+        "csrf": csrf_token(request), "flash": request.session.pop("flash", None), **context,
+    })
+
+
+# --- Login ------------------------------------------------------------------
+
+@router.get("/login", response_class=HTMLResponse)
+def login_page(request: Request):
+    return render(request, "login.html")
+
+
+@router.post("/login")
+async def login(request: Request):
+    form = await form_checked(request)
+    user, error = _db(request).authenticate(str(form.get("email", "")), str(form.get("password", "")))
+    if not user:
+        msg = ("Твърде много опити. Опитайте отново след 10 минути." if error == "locked"
+               else "Грешен имейл или парола.")
+        flash(request, msg, "error")
+        return _redirect("/admin/login")
+    if user["role"] == "salon":
+        salon = _db(request).get_salon(user["salon_id"])
+        if not salon or not salon["active"]:
+            flash(request, "Профилът на салона е спрян. Свържете се с нас.", "error")
+            return _redirect("/admin/login")
+    request.session.clear()
+    request.session["uid"] = user["id"]
+    return _redirect("/admin" if user["role"] == "salon" else "/admin/salons")
+
+
+@router.post("/logout")
+async def logout(request: Request):
+    await form_checked(request)
+    request.session.clear()
+    return _redirect("/admin/login")
+
+
+# --- Übersicht --------------------------------------------------------------
+
+@router.get("", response_class=HTMLResponse)
+@router.get("/", response_class=HTMLResponse)
+def overview(request: Request):
+    _, sid = ctx(request)
+    db = _db(request)
+    tenant = _registry(request).get(sid)
+    salon = tenant.salon
+    since = utcnow() - timedelta(days=30)
+    stats = {
+        "chats": db.one("SELECT COUNT(*) AS n FROM customers WHERE salon_id = ? AND last_inbound_at >= ?",
+                        (sid, iso(since)))["n"],
+        "ai_bookings": db.count_bookings_since(sid, since, "ai"),
+        "followups": db.one("SELECT COUNT(*) AS n FROM followups WHERE salon_id = ? AND status IN ('sent','accepted') AND sent_at >= ?",
+                            (sid, iso(since)))["n"],
+        "accepted": db.one("SELECT COUNT(*) AS n FROM followups WHERE salon_id = ? AND status = 'accepted' AND sent_at >= ?",
+                           (sid, iso(since)))["n"],
+    }
+    ch = salon["channels"]
+    checklist = [
+        ("Услуги и цени", bool(salon["settings"].get("services")), "/admin/settings"),
+        ("Работно време", bool(salon["settings"].get("opening_hours")), "/admin/settings"),
+        ("Google Calendar", bool(ch.get("calendar_id")), "/admin/channels"),
+        ("Имейл за известия", bool(ch.get("notify_email")), "/admin/channels"),
+        ("Viber", bool(salon["secrets"].get("viber_token")), "/admin/channels"),
+        ("Facebook / Instagram", bool(ch.get("meta_page_id") or ch.get("meta_ig_id")), "/admin/channels"),
+        ("SMS подател", bool(ch.get("sms_sender")), "/admin/channels"),
+    ]
+    today_events, cal_error = [], ""
+    try:
+        now_local = tenant.booking.now().astimezone(tenant.booking.tz)
+        start = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
+        today_events = tenant.calendar.list_events(start, start + timedelta(days=1))
+    except Exception as exc:  # noqa: BLE001
+        cal_error = f"Календарът не отговаря ({exc.__class__.__name__})."
+    return render(request, "overview.html", "overview", stats=stats, checklist=checklist,
+                  setup_done=all(done for _, done, _ in checklist),
+                  events=today_events, cal_error=cal_error, handoffs=db.open_handoffs(sid))
+
+
+# --- Termine ----------------------------------------------------------------
+
+@router.get("/appointments", response_class=HTMLResponse)
+def appointments(request: Request, days: int = 7):
+    _, sid = ctx(request)
+    days = days if days in (1, 7, 14, 30) else 7
+    tenant = _registry(request).get(sid)
+    events, error = [], ""
+    try:
+        now_local = tenant.booking.now().astimezone(tenant.booking.tz)
+        start = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
+        events = tenant.calendar.list_events(start, start + timedelta(days=days))
+    except Exception as exc:  # noqa: BLE001
+        error = f"Календарът не отговаря ({exc.__class__.__name__}). Проверете „Канали“."
+    by_event = _db(request).bookings_by_event(sid)
+    rows = [{"event": e, "ai": e.id in by_event or e.private.get("source") == "salon-agent"} for e in events]
+    return render(request, "appointments.html", "appointments", rows=rows, days=days, error=error)
+
+
+# --- Chats ------------------------------------------------------------------
+
+@router.get("/chats", response_class=HTMLResponse)
+def chats(request: Request, waiting: int = 0):
+    _, sid = ctx(request)
+    return render(request, "chats.html", "chats", chats=_db(request).conversations(sid, bool(waiting)),
+                  waiting=bool(waiting))
+
+
+def _customer_or_404(request: Request, sid: int, cid: int) -> dict:
+    customer = _db(request).get_customer(cid, sid)
+    if not customer:
+        raise HTTPException(status_code=404)
+    return customer
+
+
+@router.get("/chats/{cid}", response_class=HTMLResponse)
+def chat(request: Request, cid: int):
+    _, sid = ctx(request)
+    db = _db(request)
+    customer = _customer_or_404(request, sid, cid)
+    meta_closed = False
+    if customer["channel"] in ("facebook", "instagram"):
+        last_in = parse_iso(customer["last_inbound_at"])
+        meta_closed = not last_in or utcnow() - last_in > timedelta(hours=24)
+    return render(request, "chat.html", "chats", customer=customer,
+                  messages=db.recent_messages(sid, cid, 200),
+                  handoffs=db.open_handoffs(sid, cid), meta_closed=meta_closed)
+
+
+@router.post("/chats/{cid}/reply")
+async def chat_reply(request: Request, cid: int):
+    form = await form_checked(request)
+    _, sid = ctx(request)
+    _customer_or_404(request, sid, cid)
+    text = str(form.get("text", "")).strip()
+    if text:
+        ok = _registry(request).staff_reply(sid, cid, text)
+        flash(request, "Изпратено. Асистентката е на пауза за тази клиентка." if ok
+              else "Съобщението е запазено, но не можа да бъде изпратено.", "ok" if ok else "error")
+    return _redirect(f"/admin/chats/{cid}")
+
+
+@router.post("/chats/{cid}/ai")
+async def chat_toggle_ai(request: Request, cid: int):
+    form = await form_checked(request)
+    _, sid = ctx(request)
+    _customer_or_404(request, sid, cid)
+    paused = form.get("paused") == "1"
+    _db(request).update_customer(cid, sid, ai_paused=int(paused))
+    flash(request, "Асистентката е на пауза." if paused else "Асистентката отговаря отново.")
+    return _redirect(f"/admin/chats/{cid}")
+
+
+@router.post("/chats/{cid}/resolve")
+async def chat_resolve(request: Request, cid: int):
+    await form_checked(request)
+    _, sid = ctx(request)
+    _customer_or_404(request, sid, cid)
+    _db(request).resolve_handoffs(sid, cid)
+    flash(request, "Отбелязано като решено.")
+    return _redirect(f"/admin/chats/{cid}")
+
+
+@router.post("/test-chat")
+async def test_chat(request: Request):
+    """Тест чат: салонът пише като клиентка; нищо не се изпраща навън."""
+    form = await form_checked(request)
+    user, sid = ctx(request)
+    db = _db(request)
+    customer = db.get_or_create_customer(sid, "test", f"admin-{user['id']}", "Тест клиент")
+    text = str(form.get("text", "")).strip()
+    if form.get("reset") == "1":
+        db.execute("DELETE FROM messages WHERE salon_id = ? AND customer_id = ?", (sid, customer["id"]))
+        db.update_customer(customer["id"], sid, ai_paused=0)
+    elif text:
+        _registry(request).handle_inbound(sid, "test", f"admin-{user['id']}", text)
+    return _redirect(f"/admin/chats/{customer['id']}")
+
+
+# --- Kundinnen --------------------------------------------------------------
+
+@router.get("/customers", response_class=HTMLResponse)
+def customers(request: Request, q: str = ""):
+    _, sid = ctx(request)
+    rows = [c for c in _db(request).search_customers(sid, q) if c["channel"] != "test"]
+    return render(request, "customers.html", "customers", customers=rows, q=q)
+
+
+# --- Einstellungen ----------------------------------------------------------
+
+def parse_services(text: str) -> tuple[list[dict], list[str]]:
+    services, errors = [], []
+    for n, line in enumerate(text.splitlines(), 1):
+        if not line.strip():
+            continue
+        parts = [p.strip() for p in line.split("|")]
+        if len(parts) < 2 or not parts[0]:
+            errors.append(f"Ред {n}: формат „Име | минути | цена“")
+            continue
+        try:
+            duration = int(parts[1])
+            if not 5 <= duration <= 600:
+                raise ValueError
+        except ValueError:
+            errors.append(f"Ред {n}: невалидна продължителност")
+            continue
+        services.append({"name": parts[0], "duration": duration, "price": parts[2] if len(parts) > 2 else ""})
+    return services, errors
+
+
+def _int(form, key: str, default: int, lo: int, hi: int) -> int:
+    try:
+        return max(lo, min(hi, int(str(form.get(key, default)))))
+    except ValueError:
+        return default
+
+
+HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+@router.get("/settings", response_class=HTMLResponse)
+def settings_page(request: Request):
+    ctx(request)
+    return render(request, "settings.html", "settings", weekdays=list(zip(WEEKDAY_KEYS, WEEKDAYS_BG)))
+
+
+@router.post("/settings")
+async def settings_save(request: Request):
+    form = await form_checked(request)
+    _, sid = ctx(request)
+    db = _db(request)
+    salon = db.get_salon(sid)
+    s = dict(salon["settings"])
+    errors = []
+    for key in ("info", "address", "phone", "welcome"):
+        s[key] = str(form.get(key, "")).strip()
+    hours = {}
+    for key in WEEKDAY_KEYS:
+        o, c = str(form.get(f"open_{key}", "")).strip(), str(form.get(f"close_{key}", "")).strip()
+        if o and c:
+            if not (HHMM.match(o) and HHMM.match(c)) or o >= c:
+                errors.append(f"Невалидно работно време ({key})")
+                continue
+            hours[key] = [o, c]
+        else:
+            hours[key] = None
+    s["opening_hours"] = hours
+    s["slot_step_minutes"] = _int(form, "slot_step_minutes", 30, 5, 120)
+    s["min_notice_minutes"] = _int(form, "min_notice_minutes", 120, 0, 7 * 24 * 60)
+    s["max_days_ahead"] = _int(form, "max_days_ahead", 45, 1, 180)
+    s["buffer_minutes"] = _int(form, "buffer_minutes", 0, 0, 120)
+    s["followup_enabled"] = form.get("followup_enabled") == "1"
+    s["followup_days_min"] = _int(form, "followup_days_min", 25, 1, 120)
+    s["followup_days_max"] = max(s["followup_days_min"], _int(form, "followup_days_max", 30, 1, 120))
+    s["followup_send_hour"] = _int(form, "followup_send_hour", 19, 8, 21)
+    s["confirm_channels"] = {k: form.get(f"confirm_{k}") == "1" for k in ("viber", "sms", "email")}
+    services, svc_errors = parse_services(str(form.get("services", "")))
+    errors += svc_errors
+    if services:
+        s["services"] = services
+    else:
+        errors.append("Нужна е поне една услуга.")
+    name = str(form.get("name", "")).strip() or salon["name"]
+    db.update_salon_settings(sid, s, name=name)
+    flash(request, "Запазено." if not errors else "Запазено с грешки: " + "; ".join(errors),
+          "ok" if not errors else "error")
+    return _redirect("/admin/settings")
+
+
+# --- Kanäle -----------------------------------------------------------------
+
+@router.get("/channels", response_class=HTMLResponse)
+def channels_page(request: Request):
+    _, sid = ctx(request)
+    base = request.app.state.settings.base_url
+    salon = _db(request).get_salon(sid)
+    return render(request, "channels.html", "channels",
+                  viber_webhook=f"{base}/webhook/viber/{salon['slug']}",
+                  meta_webhook=f"{base}/webhook/meta",
+                  deliveries=_db(request).deliveries(sid))
+
+
+@router.post("/channels")
+async def channels_save(request: Request):
+    form = await form_checked(request)
+    _, sid = ctx(request)
+    sms_sender = str(form.get("sms_sender", "")).strip()
+    if len(sms_sender) > 11:
+        flash(request, "SMS подателят може да е най-много 11 знака.", "error")
+        return _redirect("/admin/channels")
+    channels = {k: str(form.get(k, "")).strip() for k in
+                ("calendar_id", "meta_page_id", "meta_ig_id", "notify_email")}
+    channels["sms_sender"] = sms_sender
+    secrets_in = {k: str(form.get(k, "")).strip() for k in ("viber_token", "meta_page_token")}
+    db = _db(request)
+    if channels["meta_page_id"] or channels["meta_ig_id"]:
+        for meta_id in filter(None, (channels["meta_page_id"], channels["meta_ig_id"])):
+            other = db.get_salon_by_meta_id(meta_id)
+            if other and other["id"] != sid:
+                flash(request, f"ID {meta_id} вече се използва от друг салон.", "error")
+                return _redirect("/admin/channels")
+    db.update_salon_channels(sid, channels, secrets_in)
+    _registry(request).reset_calendar(sid)
+    flash(request, "Запазено.")
+    return _redirect("/admin/channels")
+
+
+@router.post("/channels/check-calendar")
+async def channels_check_calendar(request: Request):
+    await form_checked(request)
+    _, sid = ctx(request)
+    try:
+        ok, msg = _registry(request).get(sid).calendar.check()
+    except Exception as exc:  # noqa: BLE001
+        ok, msg = False, f"Грешка: {exc.__class__.__name__}. Проверете ID на календара и файла на service account."
+    flash(request, msg, "ok" if ok else "error")
+    return _redirect("/admin/channels")
+
+
+@router.post("/channels/viber-connect")
+async def channels_viber_connect(request: Request):
+    await form_checked(request)
+    _, sid = ctx(request)
+    salon = _db(request).get_salon(sid)
+    token = salon["secrets"].get("viber_token")
+    if not token:
+        flash(request, "Първо въведете Viber токен.", "error")
+        return _redirect("/admin/channels")
+    url = f"{request.app.state.settings.base_url}/webhook/viber/{salon['slug']}"
+    ok, err = _registry(request).sender.set_viber_webhook(token, url)
+    flash(request, "Viber е свързан." if ok else f"Viber: {err}", "ok" if ok else "error")
+    return _redirect("/admin/channels")
+
+
+# --- Profil -----------------------------------------------------------------
+
+@router.get("/profile", response_class=HTMLResponse)
+def profile(request: Request):
+    ctx(request, need_salon=False)
+    return render(request, "profile.html", "profile")
+
+
+@router.post("/profile")
+async def profile_save(request: Request):
+    form = await form_checked(request)
+    user, _ = ctx(request, need_salon=False)
+    db = _db(request)
+    from .db import verify_password
+
+    old, new, again = (str(form.get(k, "")) for k in ("old", "new", "again"))
+    if not verify_password(old, user["password_hash"]):
+        flash(request, "Грешна текуща парола.", "error")
+    elif len(new) < 10:
+        flash(request, "Новата парола трябва да е поне 10 знака.", "error")
+    elif new != again:
+        flash(request, "Паролите не съвпадат.", "error")
+    else:
+        db.set_password(user["id"], new)
+        flash(request, "Паролата е сменена.")
+    return _redirect("/admin/profile")
+
+
+# --- Super-Admin ------------------------------------------------------------
+
+SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{1,40}$")
+
+
+@router.get("/salons", response_class=HTMLResponse)
+def salons(request: Request):
+    require_superadmin(request)
+    db = _db(request)
+    rows = []
+    for s in db.list_salons():
+        owner = db.users_for_salon(s["id"])
+        rows.append({**s, "owners": ", ".join(u["email"] for u in owner)})
+    return render(request, "salons.html", "salons", salons=rows)
+
+
+@router.post("/salons")
+async def salons_create(request: Request):
+    form = await form_checked(request)
+    require_superadmin(request)
+    db = _db(request)
+    name = str(form.get("name", "")).strip()
+    slug = str(form.get("slug", "")).strip().lower()
+    email = str(form.get("email", "")).strip().lower()
+    password = str(form.get("password", ""))
+    if not name or not SLUG.match(slug) or "@" not in email or len(password) < 10:
+        flash(request, "Попълнете име, адрес (малки латински букви, цифри, тире), имейл и парола (мин. 10 знака).", "error")
+        return _redirect("/admin/salons")
+    if db.get_salon_by_slug(slug) or db.get_user_by_email(email):
+        flash(request, "Този адрес или имейл вече съществува.", "error")
+        return _redirect("/admin/salons")
+    from .cli import default_salon_settings
+
+    settings = default_salon_settings()
+    settings["name"] = name
+    sid = db.create_salon(slug, name, settings)
+    db.create_user(email, password, "salon", sid)
+    flash(request, f"Салонът „{name}“ е създаден.")
+    return _redirect("/admin/salons")
+
+
+@router.post("/salons/{sid}/active")
+async def salons_toggle(request: Request, sid: int):
+    form = await form_checked(request)
+    require_superadmin(request)
+    _db(request).set_salon_active(sid, form.get("active") == "1")
+    return _redirect("/admin/salons")
+
+
+@router.post("/salons/{sid}/enter")
+async def salons_enter(request: Request, sid: int):
+    await form_checked(request)
+    require_superadmin(request)
+    if not _db(request).get_salon(sid):
+        raise HTTPException(status_code=404)
+    request.session["acting_salon"] = sid
+    return _redirect("/admin")
+
+
+@router.post("/salons/leave")
+async def salons_leave(request: Request):
+    await form_checked(request)
+    require_superadmin(request)
+    request.session.pop("acting_salon", None)
+    return _redirect("/admin/salons")

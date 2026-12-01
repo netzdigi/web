@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Салон Асистент{% endblock %}</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1d2433;--muted:#5d6678;--line:#e3e6ec;--accent:#2f5bd3;--accent-ink:#fff;--ok:#17703f;--okbg:#e6f4ec;--err:#a32626;--errbg:#fbeaea;--warn:#8a5a00;--warnbg:#fff4dc}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+a{color:var(--accent)}
+header{background:var(--card);border-bottom:1px solid var(--line)}
+.top{max-width:1100px;margin:0 auto;padding:12px 16px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.brand{font-weight:700;margin-right:auto}
+.brand small{display:block;font-weight:400;color:var(--muted)}
+nav{max-width:1100px;margin:0 auto;padding:0 16px;display:flex;gap:4px;flex-wrap:wrap}
+nav a{padding:10px 12px;text-decoration:none;color:var(--muted);border-bottom:2px solid transparent}
+nav a.on{color:var(--ink);border-color:var(--accent);font-weight:600}
+main{max-width:1100px;margin:0 auto;padding:24px 16px 64px}
+h1{font-size:24px;margin:0 0 16px}
+h2{font-size:18px;margin:0 0 12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:20px;margin-bottom:16px}
+.grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
+.stat b{display:block;font-size:28px}
+.stat span{color:var(--muted)}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:600;font-size:13px}
+.scroll{overflow-x:auto}
+label{display:block;font-weight:600;margin:12px 0 4px}
+input[type=text],input[type=email],input[type=password],input[type=time],input[type=number],textarea,select{width:100%;padding:10px;border:1px solid #c9ced8;border-radius:8px;font:inherit;background:#fff}
+textarea{min-height:110px}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:end}
+.row>*{flex:1;min-width:140px}
+.hint{color:var(--muted);font-size:13px;margin:4px 0 0}
+button,.btn{display:inline-block;padding:10px 16px;border-radius:8px;border:1px solid var(--accent);background:var(--accent);color:var(--accent-ink);font:inherit;font-weight:600;cursor:pointer;text-decoration:none;min-height:44px}
+button.sec,.btn.sec{background:#fff;color:var(--accent)}
+button.link{background:none;border:0;color:var(--accent);padding:0;min-height:0;font-weight:400;text-decoration:underline}
+.inline{display:inline}
+.flash{padding:12px 16px;border-radius:8px;margin-bottom:16px}
+.flash.ok{background:var(--okbg);color:var(--ok)}
+.flash.error{background:var(--errbg);color:var(--err)}
+.warn{background:var(--warnbg);color:var(--warn);padding:12px 16px;border-radius:8px;margin-bottom:12px}
+.tag{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px;background:#eef1f6;color:var(--muted)}
+.tag.ai{background:#e8eefc;color:var(--accent)}
+.tag.wait{background:var(--warnbg);color:var(--warn)}
+.tag.ok{background:var(--okbg);color:var(--ok)}
+.tag.err{background:var(--errbg);color:var(--err)}
+.msgs{display:flex;flex-direction:column;gap:8px}
+.msg{max-width:75%;padding:10px 14px;border-radius:14px;white-space:pre-wrap}
+.msg.in{background:#eef1f6;align-self:flex-start}
+.msg.out{background:#e8eefc;align-self:flex-end}
+.msg.staff{background:var(--okbg)}
+.msg small{display:block;color:var(--muted);font-size:12px;margin-top:4px}
+.check{list-style:none;padding:0}
+.check li{margin:4px 0}
+.check .done{color:var(--ok)}
+@media (max-width:600px){.msg{max-width:92%}}
+</style>
+</head>
+<body>
+{% if user %}
+<header>
+  <div class="top">
+    <div class="brand">Салон Асистент{% if salon %}<small>{{ salon.name }}</small>{% endif %}</div>
+    {% if user.role == 'superadmin' %}
+      <a href="/admin/salons">Всички салони</a>
+      {% if salon %}<form class="inline" method="post" action="/admin/salons/leave"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Излез от салона</button></form>{% endif %}
+    {% endif %}
+    <a href="/admin/profile">Профил</a>
+    <form class="inline" method="post" action="/admin/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Изход</button></form>
+  </div>
+  {% if salon %}
+  <nav>
+    <a href="/admin" class="{{ 'on' if active == 'overview' }}">Начало</a>
+    <a href="/admin/appointments" class="{{ 'on' if active == 'appointments' }}">Часове</a>
+    <a href="/admin/chats" class="{{ 'on' if active == 'chats' }}">Разговори</a>
+    <a href="/admin/customers" class="{{ 'on' if active == 'customers' }}">Клиенти</a>
+    <a href="/admin/settings" class="{{ 'on' if active == 'settings' }}">Настройки</a>
+    <a href="/admin/channels" class="{{ 'on' if active == 'channels' }}">Канали</a>
+  </nav>
+  {% endif %}
+</header>
+{% endif %}
+<main>
+{% if flash %}<div class="flash {{ flash.kind }}" role="status">{{ flash.text }}</div>{% endif %}
+{% block content %}{% endblock %}
+</main>
+</body>
+</html>
