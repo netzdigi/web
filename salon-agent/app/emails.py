@@ -131,3 +131,22 @@ def salon_notification_mail(salon_name: str, headline: str, rows: list[tuple[str
 <tr><td style="padding:14px 28px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">{table}</table></td></tr>
 {btn}</table></td></tr></table></body></html>"""
     return text, body
+
+
+def make_ics_feed(name: str, events: list, tz_name: str = "Europe/Sofia") -> str:
+    """Abo-Kalender (.ics) mit mehreren Terminen – für iPhone, Android, Outlook."""
+    fmt = "%Y%m%dT%H%M%SZ"
+    now = datetime.now(timezone.utc).strftime(fmt)
+    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Salon Asistent//BG", "CALSCALE:GREGORIAN",
+             "METHOD:PUBLISH", f"X-WR-CALNAME:{_ics_escape(name)}", f"X-WR-TIMEZONE:{tz_name}",
+             "REFRESH-INTERVAL;VALUE=DURATION:PT15M", "X-PUBLISHED-TTL:PT15M"]
+    for e in events:
+        lines += ["BEGIN:VEVENT", f"UID:{_ics_escape(str(e.id))}@salon-asistent", f"DTSTAMP:{now}",
+                  f"DTSTART:{e.start.astimezone(timezone.utc).strftime(fmt)}",
+                  f"DTEND:{e.end.astimezone(timezone.utc).strftime(fmt)}",
+                  f"SUMMARY:{_ics_escape(e.summary)}"]
+        if e.description:
+            lines.append(f"DESCRIPTION:{_ics_escape(e.description)}")
+        lines.append("END:VEVENT")
+    lines.append("END:VCALENDAR")
+    return "\r\n".join(_fold(x) for x in lines) + "\r\n"

@@ -30,6 +30,20 @@ def cancel_token(secret: str, salon_id: int, booking_id: int) -> str:
     return f"{salon_id}-{booking_id}-{sig}"
 
 
+def ical_token(secret: str, salon_id: int, staff_id: str = "all") -> str:
+    sig = hmac.new(secret.encode(), f"ical:{salon_id}:{staff_id}".encode(), hashlib.sha256).hexdigest()[:20]
+    return f"{salon_id}-{staff_id}-{sig}"
+
+
+def parse_ical_token(secret: str, token: str) -> tuple[int, str] | None:
+    try:
+        salon_id, staff_id, _ = token.split("-", 2)
+        salon_id = int(salon_id)
+    except ValueError:
+        return None
+    return (salon_id, staff_id) if hmac.compare_digest(ical_token(secret, salon_id, staff_id), token) else None
+
+
 def parse_cancel_token(secret: str, token: str) -> tuple[int, int] | None:
     try:
         salon_id, booking_id, _ = token.split("-", 2)
@@ -351,6 +365,99 @@ class BookingService:
             sms=f"Нов час: {who}, {service['name']}, {when}. Салон Асистент",
         )
 
+    def ical_link(self, staff_id: str = "all") -> str:
+        if not (self.base_url and self.link_secret):
+            return ""
+        return f"{self.base_url}/ical/{ical_token(self.link_secret, self.salon_id, staff_id)}.ics"
+
+    def feed_events(self, staff_id: str = "all") -> list:
+        now = self.now()
+        start, end = now - timedelta(days=14), now + timedelta(days=120)
+        if staff_id == "all":
+            return self.calendar.list_events(start, end)
+        member = next((m for m in self.staff if m["id"] == staff_id), None)
+        if not member:
+            return []
+        return [e for e in self.staff_calendar(member).list_events(start, end)
+                if member.get("calendar_id") or (e.private or {}).get("staff_id") == member["id"]
+                or (not (e.private or {}).get("staff_id") and self._blocks(e, member))]
+
+    # --- Aktionen des Salons im Kalender ------------------------------------------
+    def salon_create(self, service: dict, start: datetime, member: dict | None, name: str, phone: str = "",
+                     note: str = "") -> BookingResult:
+        """Termin, den der Salon selbst einträgt (z. B. Anruf am Empfang). Prüft Kollisionen, keine Fristen."""
+        start = start.astimezone(self.tz)
+        end = start + timedelta(minutes=int(service["duration"]))
+        candidates = self.staff_for(service, member)
+        if not candidates:
+            return BookingResult(False, "Този служител не прави тази услуга.")
+        with _BOOKING_LOCKS[self.salon_id]:
+            chosen = next((m for m in candidates
+                           if is_slot_free(start, int(service["duration"]), self._busy(start, end, m))), "none")
+            if chosen == "none":
+                return BookingResult(False, "По това време вече има час.")
+            title = f"{service['name']} – {name or 'клиент'}" + (f" ({chosen['name']})" if chosen else "")
+            private = {"source": "salon"}
+            if chosen:
+                private["staff_id"] = chosen["id"]
+            desc = "\n".join(filter(None, [f"Телефон: {phone}" if phone else "", note, "Въведено от салона"]))
+            event_id = self.staff_calendar(chosen).create_event(start, end, title, desc, private=private)
+            customer_id = None
+            if phone:
+                c = self.db.get_or_create_customer(self.salon_id, "phone", normalize_phone_bg(phone) or phone, name)
+                self.db.update_customer(c["id"], self.salon_id, phone=phone)
+                customer_id = c["id"]
+            booking_id = self.db.add_booking(self.salon_id, customer_id, service["name"], start, end, event_id,
+                                             "manual", staff=chosen["name"] if chosen else "")
+        return BookingResult(True, "Записано", booking_id, start, chosen)
+
+    def block_time(self, start: datetime, end: datetime, member: dict | None, title: str = "") -> str:
+        """Blockiert Zeit (Pause, Arzttermin …) – für eine Mitarbeiterin oder alle."""
+        label = (title or "Блокирано").strip()[:60] + (f" ({member['name']})" if member else "")
+        private = {"source": "block"}
+        if member:
+            private["staff_id"] = member["id"]
+        return self.staff_calendar(member).create_event(start.astimezone(self.tz), end.astimezone(self.tz),
+                                                        label, "", private=private)
+
+    def move(self, event_id: str, new_start: datetime, notify: bool = True) -> BookingResult:
+        """Verschiebt einen Termin (gleiche Dauer). Prüft Kollisionen bei derselben Mitarbeiterin."""
+        events = [e for e in self.calendar.list_events(new_start - timedelta(days=400), new_start + timedelta(days=400))
+                  if e.id == event_id]
+        b = self.db.booking_by_event(self.salon_id, event_id)
+        member = self.find_staff(b["staff"]) if b and b.get("staff") else None
+        cal = self.staff_calendar(member)
+        if not events and cal is not self.calendar:
+            events = [e for e in cal.list_events(new_start - timedelta(days=400), new_start + timedelta(days=400))
+                      if e.id == event_id]
+        if not events:
+            return BookingResult(False, "Не намерих този час.")
+        ev = events[0]
+        new_start = new_start.astimezone(self.tz)
+        new_end = new_start + (ev.end - ev.start)
+        if member is None and ev.private.get("staff_id"):
+            member = next((m for m in self.staff if m["id"] == ev.private["staff_id"]), None)
+        with _BOOKING_LOCKS[self.salon_id]:
+            busy = [(e.start, e.end) for e in cal.list_events(new_start - timedelta(hours=12), new_end + timedelta(hours=12))
+                    if e.id != event_id and not e.transparent and self._blocks(e, member)]
+            if not is_slot_free(new_start, int((new_end - new_start).total_seconds() // 60), busy):
+                return BookingResult(False, "По това време вече има час.")
+            cal.update_event(event_id, new_start, new_end)
+            if b:
+                self.db.move_booking(b["id"], self.salon_id, new_start, new_end)
+        if b and notify and b["status"] == "booked" and b.get("customer_id"):
+            customer = self.db.get_customer(b["customer_id"], self.salon_id)
+            if customer:
+                when = format_dt_bg(new_start, self.tz)
+                name = self.settings.get("name", "")
+                if customer.get("phone"):
+                    self._deliver(customer, "sms", "moved", customer["phone"], f"Часът ви е преместен: {b['service']}, {when}. {name}")
+                if customer.get("email"):
+                    self._deliver(customer, "email", "moved", customer["email"],
+                                  f"Здравейте! Часът ви за {b['service']} е преместен за {when}. Ако не ви е удобно, "
+                                  f"отговорете на този имейл. {name}", subject=f"Нов час: {b['service']}, {when}")
+        return BookingResult(True, "Преместен", b["id"] if b else None, new_start, member)
+
     # --- Absagen -------------------------------------------------------------
     def cancel_link(self, booking_id: int) -> str:
         """Persönlicher Absage-Link für die Bestätigungs-E-Mail (ohne Login, signiert)."""
@@ -389,6 +496,16 @@ class BookingService:
         when = format_dt_bg(start, self.tz)
         if customer and by == "customer":
             self._send_cancel_confirmation(customer, b["service"], when)
+        elif customer and by == "salon":
+            name = self.settings.get("name", "")
+            phone = self.settings.get("phone", "")
+            msg = (f"За съжаление салонът отказа часа ви за {b['service']} на {when}"
+                   + (f" ({reason})" if reason else "") + f". Пишете ни или се обадете на {phone} за нов час. {name}")
+            if customer.get("phone"):
+                self._deliver(customer, "sms", "cancellation", customer["phone"], f"Отказан час: {b['service']}, {when}. {name}")
+            if customer.get("email"):
+                self._deliver(customer, "email", "cancellation", customer["email"], msg,
+                              subject=f"Отказан час – {b['service']}, {when}")
         who = (customer or {}).get("name") or "Клиентка"
         if by == "customer":
             self.notify_salon(

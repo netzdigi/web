@@ -9,7 +9,7 @@ from typing import Callable
 
 from .agent import LLM, SalonAgent
 from .booking import BookingService
-from .calendar_service import Calendar, GoogleCalendar, MemoryCalendar
+from .calendar_service import Calendar, DbCalendar, GoogleCalendar, MemoryCalendar
 from .config import Settings
 from .db import Database, utcnow
 from .messaging import Sender
@@ -48,8 +48,11 @@ class Registry:
 
     def _default_calendar(self, salon: dict) -> Calendar:
         cal_id = salon["channels"].get("calendar_id", "")
-        if self.settings.demo_mode or not cal_id:
+        if self.settings.demo_mode:
             return MemoryCalendar()
+        if not cal_id or cal_id == "internal" or cal_id.startswith("internal:"):
+            # Eingebauter Kalender (Standard, wenn kein Google verbunden ist)
+            return DbCalendar(self.db, salon["id"], cal_id.split(":", 1)[1] if ":" in cal_id else "main")
         refresh = salon["secrets"].get("google_refresh_token")
         if refresh and self.settings.google_client_id:
             return GoogleCalendar.from_refresh_token(refresh, self.settings.google_client_id,

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 import secrets
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
@@ -210,7 +210,7 @@ def overview(request: Request):
     checklist = [
         ("Услуги и цени", bool(salon["settings"].get("services")), "/admin/services"),
         ("Работно време", bool(salon["settings"].get("opening_hours")), "/admin/hours"),
-        ("Google Calendar", bool(ch.get("calendar_id")), "/admin/channels"),
+        ("Календар", True, "/admin/calendar"),
         ("Имейл за известия", bool(ch.get("notify_email")), "/admin/channels"),
         ("Viber", bool(salon["secrets"].get("viber_token")), "/admin/channels"),
         ("Facebook / Instagram", bool(ch.get("meta_page_id") or ch.get("meta_ig_id")), "/admin/channels"),
@@ -248,6 +248,174 @@ def appointments(request: Request, days: int = 7):
              "staff": (by_event.get(e.id) or {}).get("staff") or team.get(e.private.get("staff_id", ""), "")}
             for e in events]
     return render(request, "appointments.html", "appointments", rows=rows, days=days, error=error)
+
+
+# --- Kalender (eingebaut oder Google) -------------------------------------------
+
+TONES = ["#0a0a0a", "#5a5a5a", "#8c8c8c", "#3a3a3a", "#a8a8a8", "#6f6f6f"]
+
+
+def _all_events(tenant, start, end) -> list:
+    """Termine aus dem Salon-Kalender plus eigene Kalender der Mitarbeiterinnen, ohne Doppelte."""
+    seen, out = set(), []
+    cals = [tenant.calendar] + [tenant.booking.staff_calendar(m) for m in tenant.booking.staff if m.get("calendar_id")]
+    for cal in cals:
+        for e in cal.list_events(start, end):
+            if e.id not in seen:
+                seen.add(e.id)
+                out.append(e)
+    return out
+
+
+def _parse_local(tenant, d: str, t: str = "00:00") -> datetime:
+    from datetime import date as _date
+
+    y = _date.fromisoformat(d)
+    hh, mm = (int(x) for x in t.split(":"))
+    return datetime(y.year, y.month, y.day, hh, mm, tzinfo=tenant.booking.tz)
+
+
+@router.get("/calendar", response_class=HTMLResponse)
+def calendar_page(request: Request, start: str = "", staff: str = "all"):
+    from datetime import date as _date
+
+    _, sid = ctx(request)
+    tenant = _registry(request).get(sid)
+    tz = tenant.booking.tz
+    try:
+        base = _date.fromisoformat(start) if start else tenant.booking.now().astimezone(tz).date()
+    except ValueError:
+        base = tenant.booking.now().astimezone(tz).date()
+    monday = base - timedelta(days=base.weekday())
+    w_start = datetime(monday.year, monday.month, monday.day, tzinfo=tz)
+    w_end = w_start + timedelta(days=7)
+    team = tenant.booking.staff
+    colors = {m["id"]: TONES[i % len(TONES)] for i, m in enumerate(team)}
+    names = {m["id"]: m["name"] for m in team}
+    error = ""
+    try:
+        events = _all_events(tenant, w_start, w_end)
+    except Exception as exc:  # noqa: BLE001
+        events, error = [], f"Календарът не отговаря ({exc.__class__.__name__})."
+    member = next((m for m in team if m["id"] == staff), None)
+    if member:
+        events = [e for e in events if (e.private or {}).get("staff_id") == member["id"]
+                  or (not (e.private or {}).get("staff_id") and tenant.booking._blocks(e, member))]
+    hours = tenant.salon["settings"].get("opening_hours", {})
+    opens = [int(h[0][:2]) for h in hours.values() if h] or [9]
+    closes = [int(h[1][:2]) + (1 if h[1][3:] != "00" else 0) for h in hours.values() if h] or [19]
+    first, last = min(opens), max(closes)
+    for e in events:
+        ls, le = e.start.astimezone(tz), e.end.astimezone(tz)
+        first, last = min(first, ls.hour), max(last, le.hour + (1 if le.minute else 0))
+    span = max(1, last - first) * 60
+    by_event = _db(request).bookings_by_event(sid)
+    cells = []
+    for e in events:
+        ls, le = e.start.astimezone(tz), e.end.astimezone(tz)
+        day = (ls.date() - monday).days
+        if not 0 <= day < 7:
+            continue
+        top = ((ls.hour - first) * 60 + ls.minute) / span * 100
+        height = max(2.5, (le - ls).total_seconds() / 60 / span * 100)
+        sid_ = (e.private or {}).get("staff_id", "")
+        src = (e.private or {}).get("source", "")
+        kind = "block" if src == "block" else "ai" if (e.id in by_event and by_event[e.id]["source"] == "ai") or src == "salon-agent" else "manual"
+        cells.append({"id": e.id, "day": day, "top": round(top, 2), "height": round(height, 2), "title": e.summary,
+                      "time": f"{ls:%H:%M}–{le:%H:%M}", "staff": names.get(sid_, ""), "color": colors.get(sid_, "#0a0a0a"),
+                      "kind": kind})
+    days = [{"date": monday + timedelta(days=i), "label": f"{WEEKDAYS_BG[i][:3]} {(monday + timedelta(days=i)).day}",
+             "today": monday + timedelta(days=i) == tenant.booking.now().astimezone(tz).date(),
+             "closed": not hours.get(WEEKDAY_KEYS[i])} for i in range(7)]
+    return render(request, "calendar.html", "calendar", cells=cells, days=days, first=first, last=last,
+                  monday=monday, prev=(monday - timedelta(days=7)).isoformat(), next=(monday + timedelta(days=7)).isoformat(),
+                  team=team, colors=colors, staff=staff, error=error,
+                  services=tenant.booking.services, internal=not tenant.salon["channels"].get("calendar_id")
+                  or tenant.salon["channels"].get("calendar_id", "").startswith("internal"))
+
+
+def _back(form) -> str:
+    start, staff = str(form.get("back_start", "")), str(form.get("back_staff", "all"))
+    return f"/admin/calendar?start={start}&staff={staff}" if re.fullmatch(r"\d{4}-\d{2}-\d{2}", start) else "/admin/calendar"
+
+
+@router.post("/calendar/new")
+async def calendar_new(request: Request):
+    form = await form_checked(request)
+    _, sid = ctx(request)
+    tenant = _registry(request).get(sid)
+    service = tenant.booking.find_service(str(form.get("service", "")))
+    member = tenant.booking.find_staff(str(form.get("staff", ""))) if form.get("staff") else None
+    try:
+        start = _parse_local(tenant, str(form.get("date", "")), str(form.get("time", "")))
+    except ValueError:
+        start = None
+    name = str(form.get("name", "")).strip()[:80]
+    if not service or not start or not name:
+        flash(request, "Изберете услуга, дата, час и име на клиентката.", "error")
+        return _redirect(_back(form))
+    r = tenant.booking.salon_create(service, start, member, name, str(form.get("phone", "")).strip(),
+                                    str(form.get("note", "")).strip()[:200])
+    flash(request, f"Записано: {name}, {format_dt_bg(start, tenant.booking.tz)}" + (f" при {r.staff['name']}" if r.ok and r.staff else "")
+          if r.ok else r.message, "ok" if r.ok else "error")
+    return _redirect(_back(form))
+
+
+@router.post("/calendar/block")
+async def calendar_block(request: Request):
+    form = await form_checked(request)
+    _, sid = ctx(request)
+    tenant = _registry(request).get(sid)
+    member = tenant.booking.find_staff(str(form.get("staff", ""))) if form.get("staff") else None
+    try:
+        d = str(form.get("date", ""))
+        start, end = _parse_local(tenant, d, str(form.get("from", ""))), _parse_local(tenant, d, str(form.get("to", "")))
+    except ValueError:
+        start = end = None
+    if not start or end <= start:
+        flash(request, "Изберете дата и време от–до.", "error")
+        return _redirect(_back(form))
+    tenant.booking.block_time(start, end, member, str(form.get("title", "")))
+    flash(request, "Времето е блокирано." + (f" ({member['name']})" if member else " (за всички)"))
+    return _redirect(_back(form))
+
+
+@router.post("/calendar/move")
+async def calendar_move(request: Request):
+    form = await form_checked(request)
+    _, sid = ctx(request)
+    tenant = _registry(request).get(sid)
+    try:
+        start = _parse_local(tenant, str(form.get("date", "")), str(form.get("time", "")))
+    except ValueError:
+        flash(request, "Изберете нова дата и час.", "error")
+        return _redirect(_back(form))
+    r = tenant.booking.move(str(form.get("event_id", "")), start, notify=form.get("notify") == "1")
+    flash(request, f"Преместено за {format_dt_bg(start, tenant.booking.tz)}." if r.ok else r.message, "ok" if r.ok else "error")
+    return _redirect(_back(form))
+
+
+@router.post("/calendar/remove")
+async def calendar_remove(request: Request):
+    form = await form_checked(request)
+    _, sid = ctx(request)
+    tenant = _registry(request).get(sid)
+    event_id = str(form.get("event_id", ""))
+    b = _db(request).booking_by_event(sid, event_id)
+    if b and b["status"] == "booked":
+        r = tenant.booking.cancel(b["id"], by="salon", reason=str(form.get("reason", "")).strip()[:200])
+        flash(request, "Часът е отказан. Клиентката е уведомена." if r.ok else r.message, "ok" if r.ok else "error")
+    else:
+        member = None
+        for m in tenant.booking.staff:
+            if m.get("calendar_id"):
+                cal = tenant.booking.staff_calendar(m)
+                if any(e.id == event_id for e in cal.list_events(datetime(2000, 1, 1, tzinfo=tenant.booking.tz),
+                                                                  datetime(2100, 1, 1, tzinfo=tenant.booking.tz))):
+                    member = m
+        tenant.booking.staff_calendar(member).delete_event(event_id)
+        flash(request, "Изтрито.")
+    return _redirect(_back(form))
 
 
 # --- Chats ------------------------------------------------------------------
@@ -608,7 +776,13 @@ def channels_page(request: Request):
     _, sid = ctx(request)
     base = request.app.state.settings.base_url
     salon = _db(request).get_salon(sid)
-    return render(request, "channels.html", "channels",
+    from .booking import ical_token
+
+    key = request.app.state.settings.app_secret_key
+    team = [m for m in salon["settings"].get("staff", []) if m.get("active", True)]
+    feeds = [(label, f"{base}/ical/{ical_token(key, sid, staff_id)}.ics") for label, staff_id in
+             [("Всички часове", "all")] + [(m["name"], m["id"]) for m in team]] if base else []
+    return render(request, "channels.html", "channels", feeds=feeds,
                   viber_webhook=f"{base}/webhook/viber/{salon['slug']}",
                   meta_webhook=f"{base}/webhook/meta", oauth=_oauth(request),
                   deliveries=_db(request).deliveries(sid))
@@ -772,7 +946,20 @@ async def google_disconnect(request: Request):
     db.clear_secrets(sid, "google_refresh_token")
     db.update_salon_channels(sid, {"calendar_id": "", "calendar_name": "", "calendar_via": ""})
     _registry(request).reset_calendar(sid)
-    flash(request, "Google Calendar е прекъснат. Асистентката няма да записва часове, докато не свържете календар.")
+    flash(request, "Google Calendar е прекъснат. Часовете вече се записват във вградения календар.")
+    return _redirect("/admin/channels")
+
+
+@router.post("/channels/calendar/internal")
+async def use_internal_calendar(request: Request):
+    """Zurück zum eingebauten Kalender (Google bleibt unberührt, nur nicht mehr genutzt)."""
+    await form_checked(request)
+    _, sid = ctx(request)
+    db = _db(request)
+    db.clear_secrets(sid, "google_refresh_token")
+    db.update_salon_channels(sid, {"calendar_id": "", "calendar_name": "", "calendar_via": ""})
+    _registry(request).reset_calendar(sid)
+    flash(request, "Вграденият календар е включен. Новите часове се записват в него.")
     return _redirect("/admin/channels")
 
 

@@ -5,11 +5,31 @@
 <p class="hint" style="margin-bottom:16px">Свържете календара и каналите, в които пишат клиентките. Всичко е само за вашия салон.</p>
 
 <div class="intg">
+  {% set internal = not ch.calendar_id or ch.calendar_id.startswith('internal') %}
+  <section class="card ic">
+    <header><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4M8 14h3"/></svg></span>
+      <div><h2>Вграден календар</h2><p>Без Google – часовете се пазят тук</p></div>
+      {% if internal %}<span class="tag ok">активен</span>{% else %}<span class="tag">изключен</span>{% endif %}</header>
+    {% if internal %}
+    <p class="st">Асистентката записва всеки час автоматично. Отворете <a href="/admin/calendar">Календар</a>, за да добавяте, местите и блокирате време.</p>
+    {% if feeds %}
+    <p class="hint">Абонирайте се от телефона (iPhone: Настройки → Календар → Акаунти → Добави абониран календар; Google/Android и Outlook: „Добави от URL“). Линкът е таен – не го споделяйте.</p>
+    {% for label, url in feeds %}
+    <label for="feed{{ loop.index }}">{{ label }}</label>
+    <div class="copy"><input id="feed{{ loop.index }}" type="text" readonly value="{{ url }}" onclick="this.select()"><button type="button" class="sec" onclick="navigator.clipboard.writeText(this.previousElementSibling.value);this.textContent='Копирано'">Копирай</button></div>
+    {% endfor %}
+    {% endif %}
+    {% else %}
+    <p class="st">В момента се използва Google Calendar.</p>
+    <div class="acts"><button class="sec" form="f-internal">Използвай вградения календар</button></div>
+    <p class="hint">Съществуващите часове остават в Google; новите ще се записват тук.</p>
+    {% endif %}
+  </section>
   <section class="card ic">
     <header><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg></span>
       <div><h2>Google Calendar</h2><p>Свободни часове и записване</p></div>
-      {% if ch.calendar_id %}<span class="tag ok">свързан</span>{% else %}<span class="tag err">не е свързан</span>{% endif %}</header>
-    {% if ch.calendar_id %}<p class="st">Календар: <b>{{ ch.calendar_name or ch.calendar_id }}</b>{% if ch.calendar_via == 'oauth' %} · чрез Google акаунт{% endif %}</p>{% endif %}
+      {% if not internal %}<span class="tag ok">свързан</span>{% else %}<span class="tag">по желание</span>{% endif %}</header>
+    {% if not internal %}<p class="st">Календар: <b>{{ ch.calendar_name or ch.calendar_id }}</b>{% if ch.calendar_via == 'oauth' %} · чрез Google акаунт{% endif %}</p>{% endif %}
     <div class="acts">
       {% if sc.google_refresh_token %}
         <a class="btn-s" href="/admin/channels/google">Смени календара</a>
@@ -17,9 +37,9 @@
       {% elif oauth.google_ready %}
         <button form="f-gstart">Свържи с Google</button>
       {% endif %}
-      {% if ch.calendar_id %}<button class="sec" form="f-check">Провери връзката</button>{% endif %}
+      {% if not internal %}<button class="sec" form="f-check">Провери връзката</button>{% endif %}
     </div>
-    <details {{ 'open' if not oauth.google_ready and not ch.calendar_id }}><summary>Ръчна настройка (service account)</summary>
+    <details ><summary>Ръчна настройка (service account)</summary>
       <form method="post" action="/admin/channels"><input type="hidden" name="csrf" value="{{ csrf }}">
         <label for="calendar_id">ID на календара</label>
         <input id="calendar_id" type="text" name="calendar_id" value="{{ ch.calendar_id or '' }}" placeholder="xxxx@group.calendar.google.com">
@@ -94,7 +114,7 @@
   </section>
 </div>
 
-{% for id, action in [('f-gstart','/admin/channels/google/start'),('f-gdis','/admin/channels/google/disconnect'),('f-check','/admin/channels/check-calendar'),('f-mstart','/admin/channels/meta/start'),('f-msub','/admin/channels/meta-connect'),('f-mdis','/admin/channels/meta/disconnect'),('f-viber','/admin/channels/viber-connect')] %}
+{% for id, action in [('f-gstart','/admin/channels/google/start'),('f-gdis','/admin/channels/google/disconnect'),('f-check','/admin/channels/check-calendar'),('f-internal','/admin/channels/calendar/internal'),('f-mstart','/admin/channels/meta/start'),('f-msub','/admin/channels/meta-connect'),('f-mdis','/admin/channels/meta/disconnect'),('f-viber','/admin/channels/viber-connect')] %}
 <form id="{{ id }}" method="post" action="{{ action }}"><input type="hidden" name="csrf" value="{{ csrf }}"></form>
 {% endfor %}
 
@@ -115,6 +135,7 @@
   {% else %}<p class="hint">Още няма изпратени съобщения.</p>{% endif %}
 </div>
 <style>
+.copy{display:flex;gap:8px;margin-bottom:8px}.copy input{flex:1;min-width:0;font-size:13px}
 .intg{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:16px;margin-bottom:16px}
 .ic{margin:0;display:flex;flex-direction:column;gap:10px}
 .ic header{display:flex;align-items:center;gap:12px;border:0;background:none}

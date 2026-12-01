@@ -23,7 +23,7 @@ def build_demo(db: Database, calendars: dict[int, MemoryCalendar]) -> None:
     tz = ZoneInfo("Europe/Sofia")
     data = load_salon_yaml()
     bella = db.create_salon("bella", data["name"], data)
-    db.update_salon_channels(bella, {"calendar_id": "demo", "notify_email": "bella@demo.bg",
+    db.update_salon_channels(bella, {"calendar_id": "", "notify_email": "bella@demo.bg",
                                      "sms_sender": "StudioBella"})
     db.create_user("bella@demo.bg", DEMO_PASSWORD, "salon", bella)
     db.create_user("admin@demo.bg", DEMO_PASSWORD, "superadmin")

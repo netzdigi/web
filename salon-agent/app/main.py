@@ -133,6 +133,21 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
             "state": "cancelled" if result.ok else "error", "message": result.message, "salon": tenant.salon,
             "b": b, "when": when, "token": token})
 
+    @app.get("/ical/{token}.ics")
+    def ical_feed(token: str):
+        from .booking import parse_ical_token
+        from .emails import make_ics_feed
+
+        ids = parse_ical_token(settings.app_secret_key, token)
+        tenant = registry.get(ids[0]) if ids else None
+        if not tenant:
+            return Response(status_code=404)
+        member = next((m for m in tenant.booking.staff if m["id"] == ids[1]), None)
+        name = tenant.salon["name"] + (f" – {member['name']}" if member else "")
+        body = make_ics_feed(name, tenant.booking.feed_events(ids[1]), tenant.booking.tz.key)
+        return Response(body, media_type="text/calendar; charset=utf-8",
+                        headers={"Content-Disposition": 'inline; filename="salon.ics"', "Cache-Control": "no-store"})
+
     @app.get("/health")
     def health():
         return {"ok": True}

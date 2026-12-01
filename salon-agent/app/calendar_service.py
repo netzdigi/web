@@ -24,6 +24,7 @@ class Calendar(Protocol):
     def create_event(self, start: datetime, end: datetime, summary: str, description: str = "",
                      private: dict | None = None) -> str: ...
     def delete_event(self, event_id: str) -> None: ...
+    def update_event(self, event_id: str, start: datetime, end: datetime, summary: str | None = None) -> None: ...
     def check(self) -> tuple[bool, str]: ...
 
 
@@ -54,6 +55,14 @@ class MemoryCalendar:
     def delete_event(self, event_id: str) -> None:
         with self._lock:
             self.events = [e for e in self.events if e.id != event_id]
+
+    def update_event(self, event_id, start, end, summary=None) -> None:
+        with self._lock:
+            for e in self.events:
+                if e.id == event_id:
+                    e.start, e.end = start, end
+                    if summary is not None:
+                        e.summary = summary
 
     def check(self) -> tuple[bool, str]:
         return True, "Тестов календар (в паметта)"
@@ -152,6 +161,13 @@ class GoogleCalendar:
             if getattr(exc.resp, "status", None) not in (404, 410):
                 raise
 
+    def update_event(self, event_id, start, end, summary=None) -> None:
+        body = {"start": {"dateTime": start.isoformat()}, "end": {"dateTime": end.isoformat()}}
+        if summary is not None:
+            body["summary"] = summary
+        with self._lock:
+            self._service.events().patch(calendarId=self.calendar_id, eventId=event_id, body=body).execute()
+
     def check(self) -> tuple[bool, str]:
         try:
             with self._lock:
@@ -164,3 +180,58 @@ class GoogleCalendar:
                 f"Няма достъп до календара ({exc.__class__.__name__}). Споделете го с "
                 f"{self.service_email} с право „Извършване на промени в събитията“."
             )
+
+
+class DbCalendar:
+    """Eingebauter Kalender: Termine liegen in der eigenen Datenbank (kein Google nötig)."""
+
+    def __init__(self, db, salon_id: int, cal: str = "main"):
+        self.db, self.salon_id, self.cal = db, salon_id, cal
+
+    def _event(self, r: dict) -> Event:
+        import json
+
+        return Event(id=f"db-{r['id']}", start=datetime.fromisoformat(r["start"]), end=datetime.fromisoformat(r["end"]),
+                     summary=r["summary"], description=r["description"], private=json.loads(r["private"] or "{}"))
+
+    @staticmethod
+    def _num(event_id: str) -> int:
+        try:
+            return int(str(event_id).removeprefix("db-"))
+        except ValueError:
+            return -1
+
+    def list_events(self, start: datetime, end: datetime) -> list[Event]:
+        from datetime import timedelta
+
+        # grob in SQL vorfiltern (gespeicherte Zeiten haben lokale Offsets), genau in Python
+        rows = self.db.all("SELECT * FROM events WHERE salon_id = ? AND cal = ? AND start < ? AND end > ? ORDER BY start",
+                           (self.salon_id, self.cal, (end + timedelta(days=1)).isoformat(),
+                            (start - timedelta(days=1)).isoformat()))
+        out = [self._event(r) for r in rows]
+        return [e for e in out if e.start < end and start < e.end]
+
+    def create_event(self, start, end, summary, description="", private=None) -> str:
+        import json
+
+        cur = self.db.execute(
+            "INSERT INTO events (salon_id, cal, start, end, summary, description, private, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (self.salon_id, self.cal, start.isoformat(), end.isoformat(), summary, description,
+             json.dumps({k: str(v) for k, v in (private or {}).items()}, ensure_ascii=False),
+             datetime.now().astimezone().isoformat(timespec="seconds")))
+        return f"db-{cur.lastrowid}"
+
+    def delete_event(self, event_id: str) -> None:
+        self.db.execute("DELETE FROM events WHERE id = ? AND salon_id = ?", (self._num(event_id), self.salon_id))
+
+    def update_event(self, event_id, start, end, summary=None) -> None:
+        if summary is None:
+            self.db.execute("UPDATE events SET start = ?, end = ? WHERE id = ? AND salon_id = ?",
+                            (start.isoformat(), end.isoformat(), self._num(event_id), self.salon_id))
+        else:
+            self.db.execute("UPDATE events SET start = ?, end = ?, summary = ? WHERE id = ? AND salon_id = ?",
+                            (start.isoformat(), end.isoformat(), summary, self._num(event_id), self.salon_id))
+
+    def check(self) -> tuple[bool, str]:
+        return True, "Вграденият календар работи."

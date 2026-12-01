@@ -115,6 +115,18 @@ CREATE TABLE IF NOT EXISTS notifications (
     read_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_notifications_salon ON notifications (salon_id, id);
+CREATE TABLE IF NOT EXISTS events (
+    id INTEGER PRIMARY KEY,
+    salon_id INTEGER NOT NULL REFERENCES salons(id),
+    cal TEXT NOT NULL DEFAULT 'main',
+    start TEXT NOT NULL,
+    end TEXT NOT NULL,
+    summary TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '',
+    private TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_events_salon ON events (salon_id, cal, start);
 CREATE TABLE IF NOT EXISTS deliveries (
     id INTEGER PRIMARY KEY,
     salon_id INTEGER NOT NULL REFERENCES salons(id),
@@ -475,6 +487,14 @@ class Database:
                      (f"cancelled_{by}", reason, booking_id, salon_id))
         self.execute("UPDATE followups SET status = 'cancelled' WHERE booking_id = ? AND salon_id = ? "
                      "AND status IN ('pending', 'sent')", (booking_id, salon_id))
+
+    def move_booking(self, booking_id: int, salon_id: int, start: datetime, end: datetime) -> None:
+        self.execute("UPDATE bookings SET start = ?, end = ? WHERE id = ? AND salon_id = ?",
+                     (iso(start), iso(end), booking_id, salon_id))
+
+    def booking_by_event(self, salon_id: int, event_id: str) -> dict | None:
+        return self.one("SELECT * FROM bookings WHERE salon_id = ? AND event_id = ? ORDER BY id DESC LIMIT 1",
+                        (salon_id, event_id))
 
     def get_booking(self, booking_id: int, salon_id: int) -> dict | None:
         return self.one("SELECT * FROM bookings WHERE id = ? AND salon_id = ?", (booking_id, salon_id))

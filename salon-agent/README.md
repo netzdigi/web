@@ -2,7 +2,7 @@
 
 Eine Plattform, auf der **beliebig viele Beauty-Studios** ihre eigene virtuelle Rezeptionistin haben:
 Sie antwortet Kundinnen **auf Bulgarisch** in Viber, Instagram und Facebook, bucht Termine im
-**Google Calendar** des Studios, schickt **Bestätigungen per Viber, SMS und E-Mail** und schlägt
+**eingebauten Kalender** (oder auf Wunsch in Google Calendar) des Studios, schickt **Bestätigungen per Viber, SMS und E-Mail** und schlägt
 **Folgetermine 25–30 Tage später** vor. Jedes Studio hat einen **eigenen Login** im Admin-Bereich.
 
 ## Schnell anschauen (ohne Einrichtung)
@@ -21,7 +21,7 @@ Mit gesetztem `ANTHROPIC_API_KEY` antwortet die KI im Demo-Modus echt, sonst mit
 Den Agenten im Terminal testen: `python -m app.cli chat` (braucht `ANTHROPIC_API_KEY`).
 Qualitätstest mit dem echten Modell (30 Gesprächs-Szenarien, Bericht in `eval/report.md`):
 `ANTHROPIC_API_KEY=sk-ant-... python -m eval.run_eval`
-Tests: `python -m pytest -q tests` (93 Tests).
+Tests: `python -m pytest -q tests` (99 Tests).
 
 Im Admin unter **Разговори** gibt es außerdem einen **Test-Chat**: Das Studio schreibt als Kundin und sieht,
 wie die KI antwortet (es wird nichts verschickt, Buchungen landen aber im Kalender).
@@ -41,6 +41,7 @@ genau einem Studio, und jede Admin-Abfrage filtert nach dem Studio der eingelogg
 | Seite | Inhalt |
 |---|---|
 | **Начало** (Übersicht) | Einrichtungs-Checkliste, Zahlen der letzten 30 Tage, heutige Termine, offene Übergaben |
+| **Календар** | Eingebauter Wochenkalender: neue Termine, verschieben (Kundin wird informiert), absagen, Zeit blockieren, Filter pro Mitarbeiterin. Termine der KI landen automatisch hier. iCal-Abo-Link fürs Handy/Outlook unter „Интеграции“ |
 | **Часове** (Termine) | Termine aus Google Calendar für 1/7/14/30 Tage, markiert ob von der KI oder von Hand |
 | **Разговори** (Chats) | Alle Unterhaltungen; Filter „wartet auf Sie“. Im Chat: selbst antworten, KI pausieren/aktivieren, Übergabe als erledigt markieren |
 | **Екип** (Team) | Mitarbeiterinnen mit Funktion, Leistungen, Arbeitstagen und optional eigenem Google Kalender. Die KI bucht parallel bei der passenden freien Person und nennt sie |
@@ -68,7 +69,7 @@ der letzten Nachricht der Kundin möglich (Meta-Regel); die Seite zeigt das an.
      für echte Kundinnen die App-Prüfung (App Review)
    - Twilio-Konto für SMS, SMTP-Konto für E-Mails
 4. **Pro Studio** (im Admin unter „Всички салони“ anlegen, dann loggt sich die Inhaberin ein):
-   - Google Calendar: unter „Интеграции“ auf „Свържи с Google“ klicken und den Kalender wählen
+   - Kalender: ohne Einrichtung aktiv (eingebaut). Optional Google Calendar: unter „Интеграции“ auf „Свържи с Google“ klicken und den Kalender wählen
      (`ANLEITUNG-GOOGLE.md`), oder alternativ den Kalender mit der E-Mail des Service-Accounts teilen
      (Recht „Änderungen an Terminen vornehmen“), Kalender-ID eintragen, „Kalender prüfen“
    - Viber: Bot bei Rakuten Viber beantragen, Token eintragen, „Viber verbinden“
@@ -126,11 +127,11 @@ app/tenants.py        baut pro Studio Agent, Kalender und Versand; tägliche Fol
 app/agent.py          KI-Agent mit bulgarischem System-Prompt und Werkzeugen
 app/booking.py        Buchung, Bestätigungen, Folgetermine
 app/slots.py          freie Termine berechnen, bulgarische Datumsformate
-app/calendar_service.py  Google Calendar (+ Test-Kalender)
+app/calendar_service.py  Eingebauter Kalender (SQLite), Google Calendar, Test-Kalender
 app/messaging.py      Viber, Meta, SMS (Twilio), E-Mail
 app/db.py             Datenbank (Studios, Benutzer, Kundinnen, Chats, Übergaben …)
 app/demo.py           Demo-Server mit Beispieldaten
 app/cli.py            Hilfsbefehle
 salon.yaml            Vorlage für Leistungen/Öffnungszeiten neuer Studios
-tests/                93 automatische Tests
+tests/                99 automatische Tests
 ```
