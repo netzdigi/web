@@ -112,12 +112,23 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
             "notice": int(tenant.salon["settings"].get("cancel_notice_hours", 12))})
 
     @app.post("/cancel/{token}")
-    def cancel_do(request: Request, token: str):
+    async def cancel_do(request: Request, token: str):
         tenant, b = _cancel_ctx(token)
         if not b:
             return pages.TemplateResponse(request, "cancel.html", {"state": "invalid"}, status_code=404)
-        result = tenant.booking.cancel(b["id"], customer_id=b["customer_id"])
+        form = await request.form()
+        reason = str(form.get("reason", "")).strip()
+        other = str(form.get("reason_text", "")).strip()
+        if reason == "Друго" or (other and not reason):
+            reason = other
+        elif other:
+            reason = f"{reason}: {other}"
         when = _fmt(datetime.fromisoformat(b["start"]), tenant.booking.tz)
+        if not reason:
+            return pages.TemplateResponse(request, "cancel.html", {
+                "state": "ask", "token": token, "salon": tenant.salon, "b": b, "when": when, "need_reason": True,
+                "notice": int(tenant.salon["settings"].get("cancel_notice_hours", 12))}, status_code=400)
+        result = tenant.booking.cancel(b["id"], customer_id=b["customer_id"], reason=reason)
         return pages.TemplateResponse(request, "cancel.html", {
             "state": "cancelled" if result.ok else "error", "message": result.message, "salon": tenant.salon,
             "b": b, "when": when, "token": token})

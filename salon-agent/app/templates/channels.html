@@ -82,10 +82,11 @@
         <label><input type="checkbox" name="notify_on_cancel" value="1" {{ 'checked' if ch.get('notify_on_cancel', true) }}> когато клиентка откаже час</label></fieldset>
       <fieldset class="chk"><legend>Как</legend>
         <label><input type="checkbox" checked disabled> в панела (камбанка и изскачащо известие)</label>
-        <label><input type="checkbox" name="notify_email_on" value="1" {{ 'checked' if ch.get('notify_email_on', true) }}> по имейл</label>
+        <label><input type="checkbox" checked disabled> кратко потвърждение по имейл при нов и отказан час – винаги</label>
+        <label><input type="checkbox" name="notify_email_on" value="1" {{ 'checked' if ch.get('notify_email_on', true) }}> имейл и когато клиентка чака отговор</label>
         <label><input type="checkbox" name="notify_sms" value="1" {{ 'checked' if ch.get('notify_sms', false) }}> по SMS на телефона ми</label></fieldset>
       <div class="row">
-        <div><label for="notify_email">Имейл</label><input id="notify_email" type="email" name="notify_email" value="{{ ch.notify_email or '' }}" placeholder="salon@example.bg"></div>
+        <div><label for="notify_email">Имейл (празно = имейлите за вход в салона)</label><input id="notify_email" type="email" name="notify_email" value="{{ ch.notify_email or '' }}" placeholder="salon@example.bg"></div>
         <div><label for="notify_phone">Телефон за SMS</label><input id="notify_phone" type="tel" name="notify_phone" value="{{ ch.notify_phone or '' }}" placeholder="0888 123 456"></div>
       </div>
       <div class="acts"><button class="sec">Запази</button><button type="button" class="sec" id="browser-notif">Известия в браузъра</button></div>

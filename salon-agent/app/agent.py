@@ -81,12 +81,13 @@ TOOLS: list[dict] = [
         "name": "cancel_appointment",
         "description": (
             "Отказва час на тази клиентка. Използвай booking_id от get_my_appointments и само след като "
-            "клиентката изрично е потвърдила кой час отказва."
+            "клиентката е казала причината и изрично е потвърдила кой час отказва."
         ),
         "input_schema": {
             "type": "object",
-            "properties": {"booking_id": {"type": "integer"}},
-            "required": ["booking_id"],
+            "properties": {"booking_id": {"type": "integer"},
+                           "reason": {"type": "string", "description": "Причината за отказа с думите на клиентката"}},
+            "required": ["booking_id", "reason"],
             "additionalProperties": False,
         },
         "strict": True,
@@ -227,11 +228,13 @@ class SalonAgent:
   и часа за календара си. Ако клиентката не иска да даде имейл, запиши без него
   (потвърждението ще е по SMS).
 - След успешно записване потвърди деня и часа и предложи да запазите и следващ час след около месец.
-- Отказ на час: извикай get_my_appointments, назови часа (услуга, ден, час) и попитай дали да го откажеш.
-  Едва след изрично „да“ извикай cancel_appointment. Ако има няколко часа, попитай кой.
+- Отказ на час: извикай get_my_appointments, назови часа (услуга, ден, час) и попитай за причината
+  (кратко, напр. „Ще ми кажете ли защо отказвате?“) и дали да го откажеш. Едва когато имаш причина и
+  изрично „да“, извикай cancel_appointment с reason. Ако има няколко часа, попитай кой.
   Онлайн отказ е възможен до {int(s.get('cancel_notice_hours', 12))} ч. преди часа; ако е по-късно, предай на салона.
 - Преместване: намери нов час с find_free_slots, запиши го с book_appointment и едва след успешно
-  записване откажи стария с cancel_appointment. Никога не отказвай стария преди новият да е записан.
+  записване откажи стария с cancel_appointment (reason: „преместен за <нов ден и час>“).
+  Никога не отказвай стария преди новият да е записан.
 - Оплакване, здравословен въпрос, специално желание или ако клиентката иска да говори с човек:
   извикай handoff_to_human и кажи, че колежка ще се свърже с нея скоро.
 - Ако не знаеш отговора, не гадай – използвай handoff_to_human.
@@ -357,7 +360,7 @@ class SalonAgent:
             booking_id = int(args.get("booking_id"))
         except (TypeError, ValueError):
             return "Липсва booking_id. Извикай get_my_appointments.", True
-        result = self.booking.cancel(booking_id, customer_id=customer["id"])
+        result = self.booking.cancel(booking_id, customer_id=customer["id"], reason=str(args.get("reason", "")))
         if not result.ok:
             return f"Неуспешно: {result.message} Ако е твърде късно, предай на салона с handoff_to_human.", True
         return json.dumps({"cancelled": True, "when": format_dt_bg(result.start, self.booking.tz),

@@ -21,7 +21,7 @@ Mit gesetztem `ANTHROPIC_API_KEY` antwortet die KI im Demo-Modus echt, sonst mit
 Den Agenten im Terminal testen: `python -m app.cli chat` (braucht `ANTHROPIC_API_KEY`).
 Qualitätstest mit dem echten Modell (30 Gesprächs-Szenarien, Bericht in `eval/report.md`):
 `ANTHROPIC_API_KEY=sk-ant-... python -m eval.run_eval`
-Tests: `python -m pytest -q tests` (90 Tests).
+Tests: `python -m pytest -q tests` (93 Tests).
 
 Im Admin unter **Разговори** gibt es außerdem einen **Test-Chat**: Das Studio schreibt als Kundin und sieht,
 wie die KI antwortet (es wird nichts verschickt, Buchungen landen aber im Kalender).
@@ -99,7 +99,7 @@ für die Beispiel-Leistungen neuer Studios).
   gehen deshalb per SMS/E-Mail.
 - **SMS:** Kyrillische SMS haben 70 Zeichen pro Teil; die Texte sind kurz gehalten.
 - **Absagen/Verschieben:** Kundinnen sagen selbst ab – im Chat (nach Rückfrage) oder per Link „Откажи часа“ in der
-  Bestätigungs-E-Mail. Online-Absage bis X Stunden vorher (Einstellungen, Standard 12 h), danach übernimmt das Studio.
+  Bestätigungs-E-Mail. Ein Grund ist Pflicht und steht in der Nachricht ans Studio. Online-Absage bis X Stunden vorher (Einstellungen, Standard 12 h), danach übernimmt das Studio.
   Beim Verschieben bucht die KI zuerst den neuen Termin und sagt erst dann den alten ab.
 - **Ein Server, eine SQLite-Datenbank:** gut für Dutzende Studios. Für deutlich mehr später auf
   PostgreSQL umstellen.
@@ -132,5 +132,5 @@ app/db.py             Datenbank (Studios, Benutzer, Kundinnen, Chats, Übergaben
 app/demo.py           Demo-Server mit Beispieldaten
 app/cli.py            Hilfsbefehle
 salon.yaml            Vorlage für Leistungen/Öffnungszeiten neuer Studios
-tests/                90 automatische Tests
+tests/                93 automatische Tests
 ```

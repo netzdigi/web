@@ -310,21 +310,31 @@ class BookingService:
 
     def notify_salon(self, kind: str, title: str, rows: list[tuple[str, str]], link: str = "",
                      sms: str = "") -> None:
-        """Benachrichtigt das Studio: immer im Admin, dazu E-Mail und/oder SMS je nach Einstellung.
+        """Benachrichtigt das Studio.
 
-        kind: 'booking' (neuer Termin) oder 'handoff' (Kundin wartet auf Antwort)."""
+        - im Admin: immer
+        - E-Mail: bei neuem Termin und Absage IMMER (kurze Bestätigung); bei Übergabe je nach Einstellung
+        - SMS an die Inhaberin: optional, je nach Einstellung
+        kind: 'booking' (neuer Termin), 'cancel' (Absage) oder 'handoff' (Kundin wartet auf Antwort)."""
         ch = self.channels
         body = " · ".join(v for _, v in rows if v)
         self.db.add_notification(self.salon_id, kind, title, body, link)
-        if not ch.get(f"notify_on_{kind}", True):
-            return
+        wanted = ch.get(f"notify_on_{kind}", True)
+        always_email = kind in ("booking", "cancel")
         url = f"{self.base_url}{link}" if link and self.base_url else ""
         button = "Отвори разговора" if kind == "handoff" else "Виж в админ панела"
-        if ch.get("notify_email") and ch.get("notify_email_on", True):
+        if always_email or (wanted and ch.get("notify_email_on", True)):
             text, html = salon_notification_mail(self.settings.get("name") or self.salon["name"], title, rows, url, button)
-            self._deliver(None, "email", "notification", ch["notify_email"], text, subject=title, html=html)
-        if ch.get("notify_phone") and ch.get("notify_sms", False) and sms:
+            for to in self.owner_emails():
+                self._deliver(None, "email", "notification", to, text, subject=title, html=html)
+        if wanted and ch.get("notify_phone") and ch.get("notify_sms", False) and sms:
             self._deliver(None, "sms", "notification", ch["notify_phone"], sms)
+
+    def owner_emails(self) -> list[str]:
+        """Empfänger der Salon-E-Mails: eingetragene Adresse, sonst die Logins mit Zugriff auf den Salon."""
+        if self.channels.get("notify_email"):
+            return [self.channels["notify_email"]]
+        return [u["email"] for u in self.db.users_for_salon(self.salon_id) if u.get("active", 1)]
 
     def _notify_salon_new_booking(self, customer: dict, service: dict, start: datetime, end: datetime,
                                   member: dict | None = None) -> None:
@@ -336,9 +346,7 @@ class BookingService:
         self.notify_salon(
             "booking", f"Нов час: {who} · {when}",
             [("Услуга", service["name"]), ("Кога", f"{when} – {end:%H:%M}"), ("При", member["name"] if member else ""),
-             ("Цена", service.get("price", "")),
-             ("Клиентка", who), ("Телефон", customer.get("phone", "")), ("Имейл", customer.get("email", "")),
-             ("Канал", channel)],
+             ("Клиентка", who), ("Телефон", customer.get("phone", "")), ("Канал", channel)],
             link=f"/admin/chats/{customer['id']}",
             sms=f"Нов час: {who}, {service['name']}, {when}. Салон Асистент",
         )
@@ -350,8 +358,13 @@ class BookingService:
             return ""
         return f"{self.base_url}/cancel/{cancel_token(self.link_secret, self.salon_id, booking_id)}"
 
-    def cancel(self, booking_id: int, customer_id: int | None = None, by: str = "customer") -> BookingResult:
-        """Sagt einen Termin ab. customer_id: nur eigene Termine (None = Studio darf alles)."""
+    def cancel(self, booking_id: int, customer_id: int | None = None, by: str = "customer",
+               reason: str = "") -> BookingResult:
+        """Sagt einen Termin ab. customer_id: nur eigene Termine (None = Studio darf alles).
+        Kundinnen müssen einen Grund angeben."""
+        reason = " ".join((reason or "").split())[:300]
+        if by == "customer" and not reason:
+            return BookingResult(False, "Моля, напишете причина за отказа.")
         b = self.db.get_booking(booking_id, self.salon_id)
         if not b or (customer_id is not None and b["customer_id"] != customer_id):
             return BookingResult(False, "Не намерих такъв час.")
@@ -371,7 +384,7 @@ class BookingService:
                 self.staff_calendar(member).delete_event(b["event_id"])
             except Exception:  # noqa: BLE001 – Kalender-Fehler darf die Absage nicht blockieren
                 log.exception("Termin %s konnte nicht aus dem Kalender gelöscht werden", b["event_id"])
-        self.db.cancel_booking(booking_id, self.salon_id, by)
+        self.db.cancel_booking(booking_id, self.salon_id, by, reason)
         customer = self.db.get_customer(b["customer_id"], self.salon_id) if b["customer_id"] else None
         when = format_dt_bg(start, self.tz)
         if customer and by == "customer":
@@ -380,10 +393,10 @@ class BookingService:
         if by == "customer":
             self.notify_salon(
                 "cancel", f"Отказан час: {who} · {when}",
-                [("Услуга", b["service"]), ("Кога", when), ("При", b.get("staff", "")), ("Клиентка", who),
-                 ("Телефон", (customer or {}).get("phone", ""))],
+                [("Причина", reason), ("Услуга", b["service"]), ("Кога", when), ("При", b.get("staff", "")),
+                 ("Клиентка", who), ("Телефон", (customer or {}).get("phone", ""))],
                 link=f"/admin/chats/{customer['id']}" if customer else "",
-                sms=f"Отказан час: {who}, {b['service']}, {when}. Салон Асистент",
+                sms=f"Отказан час: {who}, {b['service']}, {when}. Причина: {reason[:60]}",
             )
         return BookingResult(True, "Отказан", booking_id, start, member)
 

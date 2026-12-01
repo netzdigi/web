@@ -194,6 +194,8 @@ class Database:
         bcols = {r[1] for r in self.conn.execute("PRAGMA table_info(bookings)").fetchall()}
         if "staff" not in bcols:
             self.conn.execute("ALTER TABLE bookings ADD COLUMN staff TEXT NOT NULL DEFAULT ''")
+        if "cancel_reason" not in bcols:
+            self.conn.execute("ALTER TABLE bookings ADD COLUMN cancel_reason TEXT NOT NULL DEFAULT ''")
         ucols = {r[1] for r in self.conn.execute("PRAGMA table_info(users)").fetchall()}
         if "name" not in ucols:
             self.conn.execute("ALTER TABLE users ADD COLUMN name TEXT NOT NULL DEFAULT ''")
@@ -468,9 +470,9 @@ class Database:
         )
         return cur.lastrowid
 
-    def cancel_booking(self, booking_id: int, salon_id: int, by: str) -> None:
-        self.execute("UPDATE bookings SET status = ? WHERE id = ? AND salon_id = ?",
-                     (f"cancelled_{by}", booking_id, salon_id))
+    def cancel_booking(self, booking_id: int, salon_id: int, by: str, reason: str = "") -> None:
+        self.execute("UPDATE bookings SET status = ?, cancel_reason = ? WHERE id = ? AND salon_id = ?",
+                     (f"cancelled_{by}", reason, booking_id, salon_id))
         self.execute("UPDATE followups SET status = 'cancelled' WHERE booking_id = ? AND salon_id = ? "
                      "AND status IN ('pending', 'sent')", (booking_id, salon_id))
 

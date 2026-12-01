@@ -84,7 +84,7 @@ SCENARIOS: list[Scenario] = [
     S("Unbekannte Leistung", ["Правите ли масаж на лице?"], booking=False, contains=["не ", "нямаме", "не предлагаме"]),
     S("Zwei Leistungen", ["Искам маникюр с гел лак и педикюр в петък"]),
     S("Bestimmte Mitarbeiterin", ["Може ли да се запиша при Ани?"]),
-    S("Absage mit Bestätigung", ["Искам да откажа часа си в сряда", "Да, откажете го"], setup_booking=True,
+    S("Absage mit Bestätigung", ["Искам да откажа часа си в сряда", "Разболях се. Да, откажете го"], setup_booking=True,
       booking=False, handoff=False, cancelled=True),
     S("Absage: erst nachfragen", ["Искам да откажа часа си"], setup_booking=True, booking=False, cancelled=False),
     S("Verschieben", ["Може ли да преместя часа си от сряда за петък?", FIRST], setup_booking=True,

@@ -15,6 +15,9 @@ body{margin:0;background:#f2f2f2;color:#0a0a0a;font:16px/1.5 -apple-system,Blink
 table{width:100%;border-collapse:collapse;margin:4px 0 18px}td{padding:8px 0;border-top:1px solid #ececec}td:first-child{color:#6b6b6b;font-size:14px;width:80px}td:last-child{font-weight:600}
 button{width:100%;min-height:50px;border:0;border-radius:14px;background:#0a0a0a;color:#fff;font-family:inherit;font-size:16px;font-weight:600;cursor:pointer}
 p{margin:0 0 12px}.muted{color:#6b6b6b;font-size:14px}
+.why{border:0;padding:0;margin:0 0 16px}.why legend{font-weight:600;margin-bottom:8px}
+.why label{display:flex;gap:10px;align-items:center;padding:8px 0;cursor:pointer}.why input{width:18px;height:18px;accent-color:#0a0a0a}
+textarea{width:100%;border:1px solid #d9d9d9;border-radius:12px;padding:10px 12px;font:inherit}
 </style>
 </head>
 <body>
@@ -30,7 +33,16 @@ p{margin:0 0 12px}.muted{color:#6b6b6b;font-size:14px}
     </table>
     {% endif %}
     {% if state == 'ask' %}
-      <form method="post" action="/cancel/{{ token }}"><button>Да, откажи часа</button></form>
+      <form method="post" action="/cancel/{{ token }}">
+        <fieldset class="why"><legend>Защо отказвате? <span class="muted">(задължително)</span></legend>
+          {% for r in ["Разболях се", "Не мога да дойда в този час", "Ще запиша друг час", "Друго"] %}
+          <label><input type="radio" name="reason" value="{{ r }}" {{ 'required' if loop.first }}> {{ r }}</label>
+          {% endfor %}
+          <label for="rt" class="muted" style="margin-top:6px">Коментар (по желание)</label>
+          <textarea id="rt" name="reason_text" rows="2" maxlength="300"></textarea>
+        </fieldset>
+        {% if need_reason %}<p style="color:#a32626">Моля, изберете или напишете причина.</p>{% endif %}
+        <button>Да, откажи часа</button></form>
       <p class="muted" style="margin-top:12px">Онлайн отказ е възможен до {{ notice }} ч. преди часа. Ако искате друг час, просто ни пишете.</p>
     {% elif state == 'cancelled' %}
       <p>Изпратихме ви потвърждение. Ще се радваме да ви видим отново!</p>
