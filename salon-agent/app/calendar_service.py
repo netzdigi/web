@@ -23,6 +23,7 @@ class Calendar(Protocol):
     def list_events(self, start: datetime, end: datetime) -> list[Event]: ...
     def create_event(self, start: datetime, end: datetime, summary: str, description: str = "",
                      private: dict | None = None) -> str: ...
+    def delete_event(self, event_id: str) -> None: ...
     def check(self) -> tuple[bool, str]: ...
 
 
@@ -49,6 +50,10 @@ class MemoryCalendar:
             event_id = f"mem-{next(self._ids)}"
             self.events.append(Event(event_id, start, end, summary, description, dict(private or {})))
             return event_id
+
+    def delete_event(self, event_id: str) -> None:
+        with self._lock:
+            self.events = [e for e in self.events if e.id != event_id]
 
     def check(self) -> tuple[bool, str]:
         return True, "Тестов календар (в паметта)"
@@ -136,6 +141,16 @@ class GoogleCalendar:
         with self._lock:
             created = self._service.events().insert(calendarId=self.calendar_id, body=body).execute()
         return created["id"]
+
+    def delete_event(self, event_id: str) -> None:
+        from googleapiclient.errors import HttpError
+
+        try:
+            with self._lock:
+                self._service.events().delete(calendarId=self.calendar_id, eventId=event_id).execute()
+        except HttpError as exc:  # schon gelöscht (404/410) ist in Ordnung
+            if getattr(exc.resp, "status", None) not in (404, 410):
+                raise
 
     def check(self) -> tuple[bool, str]:
         try:

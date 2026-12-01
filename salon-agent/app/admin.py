@@ -19,6 +19,7 @@ templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
 CHANNEL_LABELS = {"viber": "Viber", "facebook": "Facebook", "instagram": "Instagram", "test": "Тест"}
 STATUS_LABELS = {"confirmation": "потвърждение", "followup": "следващ час", "notification": "известие",
+                 "cancellation": "отказ",
                  "reply": "отговор", "staff": "отговор от салона"}
 
 
@@ -434,6 +435,7 @@ async def settings_save(request: Request):
         s[key] = str(form.get(key, "")).strip()
     s["slot_step_minutes"] = _int(form, "slot_step_minutes", 30, 5, 120)
     s["min_notice_minutes"] = _int(form, "min_notice_minutes", 120, 0, 7 * 24 * 60)
+    s["cancel_notice_hours"] = _int(form, "cancel_notice_hours", 12, 0, 168)
     s["max_days_ahead"] = _int(form, "max_days_ahead", 45, 1, 180)
     s["buffer_minutes"] = _int(form, "buffer_minutes", 0, 0, 120)
     s["followup_enabled"] = form.get("followup_enabled") == "1"
@@ -630,7 +632,7 @@ async def channels_save(request: Request):
             flash(request, "Невалиден телефон за SMS известия.", "error")
             return _redirect("/admin/channels")
         channels["notify_phone"] = phone
-        for key in ("notify_on_booking", "notify_on_handoff", "notify_email_on", "notify_sms"):
+        for key in ("notify_on_booking", "notify_on_handoff", "notify_on_cancel", "notify_email_on", "notify_sms"):
             channels[key] = form.get(key) == "1"
     secrets_in = {k: str(form.get(k, "")).strip() for k in ("viber_token", "meta_page_token") if k in form}
     db = _db(request)

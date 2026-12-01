@@ -7,6 +7,7 @@ import json
 import logging
 from contextlib import asynccontextmanager
 from datetime import datetime
+from pathlib import Path
 from typing import Callable
 
 from fastapi import BackgroundTasks, FastAPI, Request, Response
@@ -82,6 +83,44 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     @app.get("/")
     def root():
         return RedirectResponse("/admin")
+
+    # --- Absage per Link aus der Bestätigungs-E-Mail (ohne Login) ---------------
+    from fastapi.templating import Jinja2Templates
+
+    from .booking import parse_cancel_token
+    from .slots import format_dt_bg as _fmt
+
+    pages = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+
+    def _cancel_ctx(token: str):
+        ids = parse_cancel_token(settings.app_secret_key, token)
+        if not ids:
+            return None, None
+        tenant = registry.get(ids[0])
+        b = db.get_booking(ids[1], ids[0]) if tenant else None
+        return (tenant, b) if b else (None, None)
+
+    @app.get("/cancel/{token}")
+    def cancel_page(request: Request, token: str):
+        tenant, b = _cancel_ctx(token)
+        if not b:
+            return pages.TemplateResponse(request, "cancel.html", {"state": "invalid"}, status_code=404)
+        start = datetime.fromisoformat(b["start"])
+        state = "done" if b["status"] != "booked" else "past" if start <= tenant.booking.now() else "ask"
+        return pages.TemplateResponse(request, "cancel.html", {
+            "state": state, "token": token, "salon": tenant.salon, "b": b, "when": _fmt(start, tenant.booking.tz),
+            "notice": int(tenant.salon["settings"].get("cancel_notice_hours", 12))})
+
+    @app.post("/cancel/{token}")
+    def cancel_do(request: Request, token: str):
+        tenant, b = _cancel_ctx(token)
+        if not b:
+            return pages.TemplateResponse(request, "cancel.html", {"state": "invalid"}, status_code=404)
+        result = tenant.booking.cancel(b["id"], customer_id=b["customer_id"])
+        when = _fmt(datetime.fromisoformat(b["start"]), tenant.booking.tz)
+        return pages.TemplateResponse(request, "cancel.html", {
+            "state": "cancelled" if result.ok else "error", "message": result.message, "salon": tenant.salon,
+            "b": b, "when": when, "token": token})
 
     @app.get("/health")
     def health():

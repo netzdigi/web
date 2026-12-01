@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Отказ на час{% if salon %} – {{ salon.name }}{% endif %}</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f2f2f2;color:#0a0a0a;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Arial,sans-serif;display:grid;place-items:center;min-height:100vh;padding:24px 16px}
+.c{width:100%;max-width:440px;background:#fff;border-radius:22px;overflow:hidden}
+.h{background:#0a0a0a;color:#fff;padding:22px 26px}
+.h small{display:block;opacity:.7;font-size:13px}.h b{font-size:24px;letter-spacing:-.02em}
+.b{padding:22px 26px 26px}
+table{width:100%;border-collapse:collapse;margin:4px 0 18px}td{padding:8px 0;border-top:1px solid #ececec}td:first-child{color:#6b6b6b;font-size:14px;width:80px}td:last-child{font-weight:600}
+button{width:100%;min-height:50px;border:0;border-radius:14px;background:#0a0a0a;color:#fff;font-family:inherit;font-size:16px;font-weight:600;cursor:pointer}
+p{margin:0 0 12px}.muted{color:#6b6b6b;font-size:14px}
+</style>
+</head>
+<body>
+<main class="c">
+  <div class="h"><small>{{ salon.name if salon else "Салон Асистент" }}</small>
+    <b>{% if state == 'ask' %}Да откажем ли часа?{% elif state == 'cancelled' %}Часът е отказан{% elif state == 'done' %}Часът вече е отказан{% elif state == 'past' %}Часът вече е минал{% elif state == 'error' %}Не успяхме да откажем{% else %}Невалиден линк{% endif %}</b></div>
+  <div class="b">
+    {% if b %}
+    <table>
+      <tr><td>Услуга</td><td>{{ b.service }}</td></tr>
+      <tr><td>Кога</td><td>{{ when }}</td></tr>
+      {% if b.staff %}<tr><td>При</td><td>{{ b.staff }}</td></tr>{% endif %}
+    </table>
+    {% endif %}
+    {% if state == 'ask' %}
+      <form method="post" action="/cancel/{{ token }}"><button>Да, откажи часа</button></form>
+      <p class="muted" style="margin-top:12px">Онлайн отказ е възможен до {{ notice }} ч. преди часа. Ако искате друг час, просто ни пишете.</p>
+    {% elif state == 'cancelled' %}
+      <p>Изпратихме ви потвърждение. Ще се радваме да ви видим отново!</p>
+    {% elif state == 'error' %}
+      <p>{{ message }}</p>
+      {% if salon and salon.settings.phone %}<p>Телефон: <a href="tel:{{ salon.settings.phone|replace(' ', '') }}">{{ salon.settings.phone }}</a></p>{% endif %}
+    {% elif state == 'invalid' %}
+      <p>Линкът е невалиден или е непълен. Свържете се със салона.</p>
+    {% endif %}
+  </div>
+</main>
+</body>
+</html>

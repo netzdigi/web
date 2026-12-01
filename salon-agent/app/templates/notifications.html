@@ -5,7 +5,7 @@
 <div class="card">
   {% for n in items %}
     <a class="nrow{{ ' unread' if not n.read_at }}" href="{{ n.link or '#' }}">
-      <span class="tag {{ 'wait' if n.kind == 'handoff' else 'ai' }}">{{ 'чака вас' if n.kind == 'handoff' else 'нов час' }}</span>
+      <span class="tag {{ 'wait' if n.kind == 'handoff' else 'err' if n.kind == 'cancel' else 'ai' }}">{{ {'handoff': 'чака вас', 'cancel': 'отказан'}.get(n.kind, 'нов час') }}</span>
       <span><b>{{ n.title }}</b><small>{{ n.body }}</small></span>
       <time>{{ n.created_at | bgdt(tz) }}</time>
     </a>

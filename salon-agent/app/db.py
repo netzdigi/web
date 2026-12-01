@@ -468,6 +468,12 @@ class Database:
         )
         return cur.lastrowid
 
+    def cancel_booking(self, booking_id: int, salon_id: int, by: str) -> None:
+        self.execute("UPDATE bookings SET status = ? WHERE id = ? AND salon_id = ?",
+                     (f"cancelled_{by}", booking_id, salon_id))
+        self.execute("UPDATE followups SET status = 'cancelled' WHERE booking_id = ? AND salon_id = ? "
+                     "AND status IN ('pending', 'sent')", (booking_id, salon_id))
+
     def get_booking(self, booking_id: int, salon_id: int) -> dict | None:
         return self.one("SELECT * FROM bookings WHERE id = ? AND salon_id = ?", (booking_id, salon_id))
 

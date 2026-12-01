@@ -23,6 +23,7 @@
   <h2>Записване</h2>
   <div class="row">
     <div><label for="step">Стъпка между часовете (мин)</label><input id="step" type="number" name="slot_step_minutes" value="{{ s.slot_step_minutes or 30 }}"></div>
+    <div><label for="cancel">Онлайн отказ до (часа преди)</label><input id="cancel" type="number" name="cancel_notice_hours" min="0" max="168" value="{{ s.cancel_notice_hours if s.cancel_notice_hours is not none else 12 }}"></div>
     <div><label for="notice">Най-рано след (мин)</label><input id="notice" type="number" name="min_notice_minutes" value="{{ s.min_notice_minutes if s.min_notice_minutes is not none else 120 }}"></div>
     <div><label for="ahead">Най-много дни напред</label><input id="ahead" type="number" name="max_days_ahead" value="{{ s.max_days_ahead or 45 }}"></div>
     <div><label for="buffer">Почивка между клиенти (мин)</label><input id="buffer" type="number" name="buffer_minutes" value="{{ s.buffer_minutes or 0 }}"></div>

@@ -78,7 +78,8 @@ class Registry:
             return self.calendar_for({**_salon, "channels": {**_salon["channels"], "calendar_id": cal_id}})
 
         booking = BookingService(self.db, salon, calendar, self.sender, now=self.now,
-                                 base_url=self.settings.base_url, calendar_resolver=resolve)
+                                 base_url=self.settings.base_url, calendar_resolver=resolve,
+                                 link_secret=self.settings.app_secret_key)
         agent = SalonAgent(self.db, salon, booking, self.llm)
         return Tenant(salon, calendar, booking, agent)
 

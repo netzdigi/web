@@ -78,7 +78,8 @@
     <form method="post" action="/admin/channels"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="notify_prefs" value="1">
       <fieldset class="chk"><legend>Кога</legend>
         <label><input type="checkbox" name="notify_on_booking" value="1" {{ 'checked' if ch.get('notify_on_booking', true) }}> при нов час</label>
-        <label><input type="checkbox" name="notify_on_handoff" value="1" {{ 'checked' if ch.get('notify_on_handoff', true) }}> когато клиентка чака ваш отговор</label></fieldset>
+        <label><input type="checkbox" name="notify_on_handoff" value="1" {{ 'checked' if ch.get('notify_on_handoff', true) }}> когато клиентка чака ваш отговор</label>
+        <label><input type="checkbox" name="notify_on_cancel" value="1" {{ 'checked' if ch.get('notify_on_cancel', true) }}> когато клиентка откаже час</label></fieldset>
       <fieldset class="chk"><legend>Как</legend>
         <label><input type="checkbox" checked disabled> в панела (камбанка и изскачащо известие)</label>
         <label><input type="checkbox" name="notify_email_on" value="1" {{ 'checked' if ch.get('notify_email_on', true) }}> по имейл</label>

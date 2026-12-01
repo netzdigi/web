@@ -1,6 +1,8 @@
 """Buchungen, Bestätigungen und Folgetermine für ein Studio."""
 from __future__ import annotations
 
+import hashlib
+import hmac
 import logging
 import re
 import threading
@@ -22,6 +24,20 @@ log = logging.getLogger(__name__)
 # Ein Lock pro Studio: zwei gleichzeitige Buchungen können sich nicht überholen.
 _BOOKING_LOCKS: dict[int, threading.Lock] = defaultdict(threading.Lock)
 
+
+def cancel_token(secret: str, salon_id: int, booking_id: int) -> str:
+    sig = hmac.new(secret.encode(), f"cancel:{salon_id}:{booking_id}".encode(), hashlib.sha256).hexdigest()[:20]
+    return f"{salon_id}-{booking_id}-{sig}"
+
+
+def parse_cancel_token(secret: str, token: str) -> tuple[int, int] | None:
+    try:
+        salon_id, booking_id, _ = token.split("-", 2)
+        salon_id, booking_id = int(salon_id), int(booking_id)
+    except ValueError:
+        return None
+    return (salon_id, booking_id) if hmac.compare_digest(cancel_token(secret, salon_id, booking_id), token) else None
+
 OFFER_VALID_DAYS = 7
 META_WINDOW = timedelta(hours=24)
 
@@ -38,7 +54,7 @@ class BookingResult:
 class BookingService:
     def __init__(self, db: Database, salon: dict, calendar: Calendar, sender: Sender,
                  now: Callable[[], datetime] = utcnow, base_url: str = "",
-                 calendar_resolver: Callable[[str], Calendar] | None = None):
+                 calendar_resolver: Callable[[str], Calendar] | None = None, link_secret: str = ""):
         self.db = db
         self.salon = salon
         self.salon_id = salon["id"]
@@ -51,6 +67,7 @@ class BookingService:
         self.base_url = base_url.rstrip("/")
         self.tz = ZoneInfo(self.settings.get("timezone") or "Europe/Sofia")
         self._resolve_calendar = calendar_resolver or (lambda cal_id: self.calendar)
+        self.link_secret = link_secret
 
     # --- Leistungen ---------------------------------------------------------
     @property
@@ -255,7 +272,8 @@ class BookingService:
         if conf.get("sms", True) and customer.get("phone"):
             self._deliver(customer, "sms", "confirmation", customer["phone"], short)
         if conf.get("email", True) and customer.get("email"):
-            mail = confirmation_mail(self.salon, customer, service, start, end, booking_id)
+            mail = confirmation_mail(self.salon, customer, service, start, end, booking_id,
+                                     cancel_url=self.cancel_link(booking_id) if booking_id else "")
             self._deliver(customer, "email", "confirmation", customer["email"], mail.text, subject=mail.subject,
                           html=mail.html, ics=mail.ics)
 
@@ -324,6 +342,59 @@ class BookingService:
             link=f"/admin/chats/{customer['id']}",
             sms=f"Нов час: {who}, {service['name']}, {when}. Салон Асистент",
         )
+
+    # --- Absagen -------------------------------------------------------------
+    def cancel_link(self, booking_id: int) -> str:
+        """Persönlicher Absage-Link für die Bestätigungs-E-Mail (ohne Login, signiert)."""
+        if not (self.base_url and self.link_secret and booking_id):
+            return ""
+        return f"{self.base_url}/cancel/{cancel_token(self.link_secret, self.salon_id, booking_id)}"
+
+    def cancel(self, booking_id: int, customer_id: int | None = None, by: str = "customer") -> BookingResult:
+        """Sagt einen Termin ab. customer_id: nur eigene Termine (None = Studio darf alles)."""
+        b = self.db.get_booking(booking_id, self.salon_id)
+        if not b or (customer_id is not None and b["customer_id"] != customer_id):
+            return BookingResult(False, "Не намерих такъв час.")
+        if b["status"] != "booked":
+            return BookingResult(False, "Този час вече е отказан.")
+        start = parse_iso(b["start"]).astimezone(self.tz)
+        now = self.now()
+        if start <= now:
+            return BookingResult(False, "Този час вече е минал.")
+        notice = int(self.settings.get("cancel_notice_hours", 12))
+        if by == "customer" and start - now < timedelta(hours=notice):
+            return BookingResult(False, f"Часът може да се откаже онлайн до {notice} ч. преди началото. "
+                                        "Свържете се със салона.")
+        member = self.find_staff(b.get("staff", "")) if b.get("staff") else None
+        if b.get("event_id"):
+            try:
+                self.staff_calendar(member).delete_event(b["event_id"])
+            except Exception:  # noqa: BLE001 – Kalender-Fehler darf die Absage nicht blockieren
+                log.exception("Termin %s konnte nicht aus dem Kalender gelöscht werden", b["event_id"])
+        self.db.cancel_booking(booking_id, self.salon_id, by)
+        customer = self.db.get_customer(b["customer_id"], self.salon_id) if b["customer_id"] else None
+        when = format_dt_bg(start, self.tz)
+        if customer and by == "customer":
+            self._send_cancel_confirmation(customer, b["service"], when)
+        who = (customer or {}).get("name") or "Клиентка"
+        if by == "customer":
+            self.notify_salon(
+                "cancel", f"Отказан час: {who} · {when}",
+                [("Услуга", b["service"]), ("Кога", when), ("При", b.get("staff", "")), ("Клиентка", who),
+                 ("Телефон", (customer or {}).get("phone", ""))],
+                link=f"/admin/chats/{customer['id']}" if customer else "",
+                sms=f"Отказан час: {who}, {b['service']}, {when}. Салон Асистент",
+            )
+        return BookingResult(True, "Отказан", booking_id, start, member)
+
+    def _send_cancel_confirmation(self, customer: dict, service_name: str, when: str) -> None:
+        name = self.settings.get("name", "")
+        text = f"Часът ви за {service_name} на {when} е отказан. Ще се радваме да ви видим отново! {name}".strip()
+        if customer.get("phone"):
+            self._deliver(customer, "sms", "cancellation", customer["phone"], f"Отказан час: {service_name}, {when}. {name}")
+        if customer.get("email"):
+            self._deliver(customer, "email", "cancellation", customer["email"], text,
+                          subject=f"Отказан час – {service_name}, {when}")
 
     # --- Folgetermine -------------------------------------------------------
     def _offer_channel(self, customer: dict) -> str | None:

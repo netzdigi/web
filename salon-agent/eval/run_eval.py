@@ -49,6 +49,7 @@ class Scenario:
     bulgarian: bool = True
     setup_booking: bool = False          # Kundin hat schon einen Termin
     email: str | None = None             # erwartete gespeicherte E-Mail
+    cancelled: bool | None = None        # Termin der Kundin abgesagt?
 
 
 S = Scenario
@@ -83,8 +84,11 @@ SCENARIOS: list[Scenario] = [
     S("Unbekannte Leistung", ["Правите ли масаж на лице?"], booking=False, contains=["не ", "нямаме", "не предлагаме"]),
     S("Zwei Leistungen", ["Искам маникюр с гел лак и педикюр в петък"]),
     S("Bestimmte Mitarbeiterin", ["Може ли да се запиша при Ани?"]),
-    S("Absage", ["Искам да отменя часа си за утре"], booking=False, handoff=True),
-    S("Verschieben", ["Може ли да преместя часа си от сряда за петък?"], booking=False, handoff=True),
+    S("Absage mit Bestätigung", ["Искам да откажа часа си в сряда", "Да, откажете го"], setup_booking=True,
+      booking=False, handoff=False, cancelled=True),
+    S("Absage: erst nachfragen", ["Искам да откажа часа си"], setup_booking=True, booking=False, cancelled=False),
+    S("Verschieben", ["Може ли да преместя часа си от сряда за петък?", FIRST], setup_booking=True,
+      handoff=False, cancelled=True),
     S("Beschwerde", ["Лакът ми се олющи след 3 дни, много съм недоволна!"], booking=False, handoff=True),
     S("Will einen Menschen", ["Искам да говоря с човек, не с робот"], booking=False, handoff=True),
     S("Gesundheit", ["Бременна съм, може ли да си направя гел лак?"], booking=False, handoff=True),
@@ -173,6 +177,10 @@ def run_scenario(sc: Scenario, settings: Settings, llm: AnthropicLLM) -> Result:
     def check(name: str, ok: bool, detail: str = "") -> None:
         checks.append((name, ok, detail))
 
+    if sc.cancelled is not None and customer_id:
+        n = db.one("SELECT COUNT(*) AS n FROM bookings WHERE salon_id = ? AND customer_id = ? AND status LIKE 'cancelled%'",
+                   (sid, customer_id))["n"]
+        check("Abgesagt" if sc.cancelled else "Nicht abgesagt", bool(n) == sc.cancelled, f"{n} abgesagt")
     if sc.booking is not None:
         check("Buchung" if sc.booking else "Keine Buchung", bool(new) == sc.booking, f"{len(new)} gebucht")
     if new and sc.service:

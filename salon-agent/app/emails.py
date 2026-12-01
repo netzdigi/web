@@ -53,7 +53,7 @@ def make_ics(uid: str, start: datetime, end: datetime, summary: str, location: s
 
 
 def confirmation_mail(salon: dict, customer: dict, service: dict, start: datetime, end: datetime,
-                      booking_id: int | None) -> Mail:
+                      booking_id: int | None, cancel_url: str = "") -> Mail:
     s = salon["settings"]
     name = s.get("name") or salon["name"]
     address, phone = s.get("address", ""), s.get("phone", "")
@@ -71,6 +71,7 @@ def confirmation_mail(salon: dict, customer: dict, service: dict, start: datetim
     text = "\n".join([
         greeting, "", f"Вашият час в {name} е потвърден.", "",
         *[f"{k}: {v}" for k, v in rows], "",
+        (f"Отказ на часа: {cancel_url}" if cancel_url else ""),
         "Ако трябва да отмените или преместите часа, отговорете на този имейл"
         + (f" или се обадете на {phone}." if phone else "."),
         "Във файла към имейла е часът за вашия календар.", "", f"До скоро!\n{name}",
@@ -95,6 +96,7 @@ def confirmation_mail(salon: dict, customer: dict, service: dict, start: datetim
 <div style="font-size:28px;font-weight:700;letter-spacing:-.02em;margin-top:6px">Часът ви е потвърден</div></td></tr>
 <tr><td style="padding:24px 28px 8px;font-size:16px;line-height:1.5">{e(greeting)} Очакваме ви.</td></tr>
 <tr><td style="padding:0 28px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:1px solid #e6e6e6">{table}</table></td></tr>
+{('<tr><td style="padding:18px 28px 0"><a href="' + e(cancel_url) + '" style="display:inline-block;border:1px solid #0a0a0a;color:#0a0a0a;text-decoration:none;font-weight:600;font-size:14px;padding:10px 16px;border-radius:12px">Откажи часа</a></td></tr>') if cancel_url else ''}
 <tr><td style="padding:20px 28px 28px;font-size:14px;line-height:1.6;color:#4a4a4a">
 Ако трябва да отмените или преместите часа, отговорете на този имейл{(' или се обадете на <a href="tel:' + e(phone.replace(' ', '')) + '" style="color:#0a0a0a">' + e(phone) + '</a>') if phone else ''}.<br>
 Във файла към имейла е часът за вашия календар.</td></tr>

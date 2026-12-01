@@ -16,8 +16,8 @@ def test_agent_uses_real_slots_and_replies(registry, salon_id, llm):
     assert result["slots"][0]["label"] == "чт, 10 декември, 12:00"
     first = llm.calls[0]
     assert "Студио Белла" in first["system"] and "понеделник, 7 декември 2026" in first["system"]
-    assert {t["name"] for t in first["tools"]} == {"find_free_slots", "book_appointment",
-                                                    "get_my_appointments", "handoff_to_human"}
+    assert {t["name"] for t in first["tools"]} == {"find_free_slots", "book_appointment", "get_my_appointments",
+                                                    "cancel_appointment", "handoff_to_human"}
 
 
 def test_agent_books_and_saves_customer(db, registry, tenant, salon_id, llm, sender):

@@ -73,8 +73,22 @@ TOOLS: list[dict] = [
     },
     {
         "name": "get_my_appointments",
-        "description": "Показва предстоящите часове на тази клиентка.",
+        "description": "Показва предстоящите часове на тази клиентка с техния booking_id.",
         "input_schema": {"type": "object", "properties": {}, "required": [], "additionalProperties": False},
+        "strict": True,
+    },
+    {
+        "name": "cancel_appointment",
+        "description": (
+            "Отказва час на тази клиентка. Използвай booking_id от get_my_appointments и само след като "
+            "клиентката изрично е потвърдила кой час отказва."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {"booking_id": {"type": "integer"}},
+            "required": ["booking_id"],
+            "additionalProperties": False,
+        },
         "strict": True,
     },
     {
@@ -213,8 +227,13 @@ class SalonAgent:
   и часа за календара си. Ако клиентката не иска да даде имейл, запиши без него
   (потвърждението ще е по SMS).
 - След успешно записване потвърди деня и часа и предложи да запазите и следващ час след около месец.
-- Отказ, преместване, оплакване, здравословен въпрос, специално желание или ако клиентката иска
-  да говори с човек: извикай handoff_to_human и кажи, че колежка ще се свърже с нея скоро.
+- Отказ на час: извикай get_my_appointments, назови часа (услуга, ден, час) и попитай дали да го откажеш.
+  Едва след изрично „да“ извикай cancel_appointment. Ако има няколко часа, попитай кой.
+  Онлайн отказ е възможен до {int(s.get('cancel_notice_hours', 12))} ч. преди часа; ако е по-късно, предай на салона.
+- Преместване: намери нов час с find_free_slots, запиши го с book_appointment и едва след успешно
+  записване откажи стария с cancel_appointment. Никога не отказвай стария преди новият да е записан.
+- Оплакване, здравословен въпрос, специално желание или ако клиентката иска да говори с човек:
+  извикай handoff_to_human и кажи, че колежка ще се свърже с нея скоро.
 - Ако не знаеш отговора, не гадай – използвай handoff_to_human.
 - Не обещавай отстъпки и не споделяй данни на други клиенти."""
 
@@ -231,6 +250,8 @@ class SalonAgent:
                 return self._tool_book(args, customer)
             if name == "get_my_appointments":
                 return self._tool_mine(customer), False
+            if name == "cancel_appointment":
+                return self._tool_cancel(args, customer)
             if name == "handoff_to_human":
                 return self._tool_handoff(args, customer), False
             return f"Непознат инструмент: {name}", True
@@ -327,9 +348,21 @@ class SalonAgent:
         rows = self.db.future_bookings(self.salon_id, customer["id"], self.booking.now())
         if not rows:
             return "Няма предстоящи часове."
-        return "\n".join(
-            f"- {r['service']}: {format_dt_bg(parse_iso(r['start']), self.booking.tz)}" for r in rows
-        )
+        return json.dumps([{"booking_id": r["id"], "service": r["service"],
+                            "when": format_dt_bg(parse_iso(r["start"]), self.booking.tz),
+                            **({"staff": r["staff"]} if r.get("staff") else {})} for r in rows], ensure_ascii=False)
+
+    def _tool_cancel(self, args: dict, customer: dict) -> tuple[str, bool]:
+        try:
+            booking_id = int(args.get("booking_id"))
+        except (TypeError, ValueError):
+            return "Липсва booking_id. Извикай get_my_appointments.", True
+        result = self.booking.cancel(booking_id, customer_id=customer["id"])
+        if not result.ok:
+            return f"Неуспешно: {result.message} Ако е твърде късно, предай на салона с handoff_to_human.", True
+        return json.dumps({"cancelled": True, "when": format_dt_bg(result.start, self.booking.tz),
+                           "confirmation_sent": bool(customer.get("email") or customer.get("phone"))},
+                          ensure_ascii=False), False
 
     def _tool_handoff(self, args: dict, customer: dict) -> str:
         reason = args.get("reason", "").strip() or "без причина"
