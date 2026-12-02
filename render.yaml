@@ -1,4 +1,6 @@
 # Render Blueprint für den Salon-Асистент-Server (Ordner salon-agent).
+# KOSTENLOSE TESTVERSION: schläft nach 15 Min. ein, Daten gehen bei Neustart/Update verloren.
+# Für echten Betrieb: plan: starter und den disk-Block wieder einfügen (mountPath /data, DATABASE_PATH /data/salon.db).
 # Render → New → Blueprint → dieses Repo wählen. Felder mit "sync: false" fragt Render beim Anlegen ab.
 services:
   - type: web
@@ -9,20 +11,16 @@ services:
     dockerContext: .
     branch: claude/inspiring-ride-eocjcn
     region: frankfurt
-    plan: starter            # nötig für den dauerhaften Speicher (Termine, Kundinnen)
+    plan: free
     healthCheckPath: /health
     autoDeploy: true
-    disk:
-      name: data
-      mountPath: /data
-      sizeGB: 1
     envVars:
       - key: APP_SECRET_KEY    # wird automatisch erzeugt – später nie ändern
         generateValue: true
       - key: META_VERIFY_TOKEN # wird automatisch erzeugt
         generateValue: true
       - key: DATABASE_PATH
-        value: /data/salon.db
+        value: /tmp/salon.db   # flüchtig – nur zum Testen
       - key: SECURE_COOKIES
         value: "true"
       - key: DEMO_MODE
