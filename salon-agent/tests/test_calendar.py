@@ -149,3 +149,11 @@ def test_overlapping_events_sit_side_by_side(db, client, internal):
     cal.create_event(local(2026, 12, 9, 10, 30), local(2026, 12, 9, 11, 30), "Б", "")
     page = client.get("/admin/calendar?start=2026-12-07").text
     assert page.count("width:calc(50.0% - 6px)") == 2
+
+
+def test_time_fields_are_24h_selects(client):
+    page = client.get("/admin/calendar?start=2026-12-07").text
+    assert 'type="time"' not in page
+    assert '<select name="time" id="n-time"' in page and "<option>18:30</option>" in page and "PM" not in page
+    hours = client.get("/admin/hours").text
+    assert 'type="time"' not in hours and '<option value="" selected>няма</option>' in hours

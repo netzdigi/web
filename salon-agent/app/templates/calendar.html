@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_time.html" import time_select %}
 {% block content %}
 <div class="cal-head">
   <h1>Календар</h1>
@@ -54,7 +55,7 @@
       </div>
       <div class="row">
         <div><label for="n-date">Дата</label><input id="n-date" type="date" name="date" value="{{ monday }}" required></div>
-        <div><label for="n-time">Час</label><input id="n-time" type="time" name="time" step="900" required></div>
+        <div><label for="n-time">Час</label>{{ time_select("time", "10:00", id="n-time", required=true) }}</div>
       </div>
       <div class="row">
         <div><label for="n-name">Клиентка</label><input id="n-name" type="text" name="name" required></div>
@@ -70,8 +71,8 @@
       {% if team %}<label for="b-staff">За</label><select id="b-staff" name="staff"><option value="">целия салон</option>{% for m in team %}<option>{{ m.name }}</option>{% endfor %}</select>{% endif %}
       <div class="row">
         <div><label for="b-date">Дата</label><input id="b-date" type="date" name="date" value="{{ monday }}" required></div>
-        <div><label for="b-from">От</label><input id="b-from" type="time" name="from" required></div>
-        <div><label for="b-to">До</label><input id="b-to" type="time" name="to" required></div>
+        <div><label for="b-from">От</label>{{ time_select("from", "13:00", id="b-from", required=true) }}</div>
+        <div><label for="b-to">До</label>{{ time_select("to", "14:00", id="b-to", required=true) }}</div>
       </div>
       <label for="b-title">Причина (по желание)</label><input id="b-title" type="text" name="title" placeholder="напр. Лекар, обучение">
       <p><button>Блокирай</button></p>
@@ -88,7 +89,7 @@
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="event_id"><input type="hidden" name="back_start" value="{{ monday }}"><input type="hidden" name="back_staff" value="{{ staff }}">
     <div class="row">
       <div><label for="m-date">Нова дата</label><input id="m-date" type="date" name="date" required></div>
-      <div><label for="m-time">Нов час</label><input id="m-time" type="time" name="time" step="900" required></div>
+      <div><label for="m-time">Нов час</label>{{ time_select("time", "", id="m-time", required=true) }}</div>
     </div>
     <label class="chk"><input type="checkbox" name="notify" value="1" checked> Уведоми клиентката (SMS/имейл)</label>
     <p><button>Премести</button></p>
@@ -146,7 +147,9 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
     document.getElementById("evd-cl").href = "/admin/customers/" + b.dataset.cid;
     d.querySelectorAll("input[name=event_id]").forEach(i => i.value = b.dataset.id);
     document.getElementById("m-date").value = b.dataset.date;
-    document.getElementById("m-time").value = b.dataset.start;
+    const mt = document.getElementById("m-time");
+    if (![...mt.options].some(o => o.value === b.dataset.start)) mt.add(new Option(b.dataset.start, b.dataset.start));
+    mt.value = b.dataset.start;
     const block = b.dataset.kind === "block";
     document.getElementById("rm-l").hidden = block; document.getElementById("rm-reason").hidden = block;
     document.getElementById("rm-b").textContent = block ? "Изтрий" : "Откажи часа";

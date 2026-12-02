@@ -1,0 +1,12 @@
+{# Uhrzeit-Auswahl im 24-Stunden-Format (statt <input type=time>, das je nach Browser AM/PM zeigt) #}
+{% macro time_select(name, value='', id='', label='', required=false, empty='', start=6, end=22, step=15) -%}
+<select name="{{ name }}"{% if id %} id="{{ id }}"{% endif %}{% if label %} aria-label="{{ label }}"{% endif %}{% if required %} required{% endif %} class="tsel">
+  {%- if empty or not required %}<option value=""{% if not value %} selected{% endif %}>{{ empty or '–' }}</option>{% endif %}
+  {%- set ns = namespace(found=false) %}
+  {%- for h in range(start, end + 1) %}{% for m in range(0, 60, step) %}{% set t = '%02d:%02d' % (h, m) %}
+  {%- if t == value %}{% set ns.found = true %}{% endif %}
+  <option{% if t == value %} selected{% endif %}>{{ t }}</option>
+  {%- endfor %}{% endfor %}
+  {%- if value and not ns.found %}<option selected>{{ value }}</option>{% endif %}
+</select>
+{%- endmacro %}

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_time.html" import time_select %}
 {% block content %}
 <h1>Работно време</h1>
 <p class="hint" style="margin-bottom:16px">Асистентката предлага часове само в работното време, извън почивката и не в неработните дни. Промените важат веднага.</p>
@@ -15,15 +16,15 @@
         <tr class="{{ '' if h else 'closed' }}">
           <td data-l="Ден"><b>{{ label }}</b></td>
           <td data-l="Работи"><label class="tg"><input type="checkbox" name="open_{{ key }}" value="1" {{ 'checked' if h }}> <span>{{ 'да' if h else 'почивен ден' }}</span></label></td>
-          <td data-l="От"><input type="time" name="from_{{ key }}" value="{{ h[0] if h else '09:00' }}" aria-label="{{ label }} от"></td>
-          <td data-l="До"><input type="time" name="to_{{ key }}" value="{{ h[1] if h else '18:00' }}" aria-label="{{ label }} до"></td>
-          <td data-l="Почивка от"><input type="time" name="bfrom_{{ key }}" value="{{ b[0] if b else '' }}" aria-label="{{ label }} почивка от"></td>
-          <td data-l="до"><input type="time" name="bto_{{ key }}" value="{{ b[1] if b else '' }}" aria-label="{{ label }} почивка до"></td>
+          <td data-l="От">{{ time_select("from_" ~ key, h[0] if h else "09:00", label=label ~ " от", required=true, start=5, end=23) }}</td>
+          <td data-l="До">{{ time_select("to_" ~ key, h[1] if h else "18:00", label=label ~ " до", required=true, start=5, end=23) }}</td>
+          <td data-l="Почивка от">{{ time_select("bfrom_" ~ key, b[0] if b else "", label=label ~ " почивка от", empty="няма", start=5, end=23) }}</td>
+          <td data-l="до">{{ time_select("bto_" ~ key, b[1] if b else "", label=label ~ " почивка до", empty="няма", start=5, end=23) }}</td>
         </tr>
       {% endfor %}
       </tbody>
     </table>
-    <p class="hint">Почивката е по желание – оставете празно, ако няма.</p>
+    <p class="hint">Почивката е по желание – изберете „няма“, ако няма почивка.</p>
   </div>
 
   <div class="card scroll">
@@ -55,7 +56,7 @@
 </template>
 <style>
 .hrs input{min-width:0}
-.hrs tr.closed input[type=time]{opacity:.4}
+.hrs tr.closed .tsel{opacity:.4}
 .tg{display:flex;gap:8px;align-items:center;margin:0;font-weight:400;min-height:44px}
 .tg input{width:20px;height:20px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
