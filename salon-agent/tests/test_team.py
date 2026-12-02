@@ -28,7 +28,7 @@ def team(db, salon_id):
 
 
 def cust(db, salon_id, uid):
-    c = db.get_or_create_customer(salon_id, "viber", uid, f"Клиентка {uid}")
+    c = db.get_or_create_customer(salon_id, "facebook", uid, f"Клиентка {uid}")
     db.update_customer(c["id"], salon_id, phone="0888 000 000")
     return db.get_customer(c["id"], salon_id)
 
@@ -96,7 +96,7 @@ def test_assistant_knows_team_and_books_named_staff(db, registry, salon_id, llm,
                       time_of_day="afternoon", staff="Гергана")),
         response(text("При Гергана във вторник имаме 12:00, 12:30 и 13:00.")),
     )
-    registry.handle_inbound(salon_id, "viber", "t1", "гел лак при Гергана във вторник следобед")
+    registry.handle_inbound(salon_id, "facebook", "t1", "гел лак при Гергана във вторник следобед")
     system = llm.calls[0]["system"]
     assert "- Ани (Маникюристка): Маникюр с гел лак, Класически маникюр" in system and "при кого е часът" in system
     res = json.loads(llm.last_tool_results()[0]["content"])
@@ -106,14 +106,14 @@ def test_assistant_knows_team_and_books_named_staff(db, registry, salon_id, llm,
                       name="Ана", phone="0888 111 222", email="")),
         response(text("Готово! Записах ви при Гергана.")),
     )
-    registry.handle_inbound(salon_id, "viber", "t1", "първия. Ана 0888 111 222, без имейл")
+    registry.handle_inbound(salon_id, "facebook", "t1", "първия. Ана 0888 111 222, без имейл")
     assert '"staff": "Гергана"' in llm.last_tool_results()[0]["content"]
     llm.add(
         response(tool("find_free_slots", service="Педикюр", date_from="2026-12-08", date_to="2026-12-08",
                       time_of_day="any", staff="Ани")),
         response(text("Педикюр прави Петя.")),
     )
-    registry.handle_inbound(salon_id, "viber", "t2", "педикюр при Ани?")
+    registry.handle_inbound(salon_id, "facebook", "t2", "педикюр при Ани?")
     err = llm.last_tool_results()[0]
     assert err["is_error"] and "Ани не прави „Педикюр“. Прави я: Петя" in err["content"]
 
@@ -125,7 +125,7 @@ def test_followup_prefers_same_staff(db, registry, salon_id, clock, team, sender
     r = t.booking.book(c, gel, local(2026, 12, 8, 15), member=t.booking.find_staff("Гергана"))
     clock.dt = local(2026, 12, 8, 19, 5)
     registry.run_due_followups()
-    reply = registry.handle_inbound(salon_id, "viber", "f1", "1")
+    reply = registry.handle_inbound(salon_id, "facebook", "f1", "1")
     assert reply.startswith("Готово")
     last = db.all("SELECT staff FROM bookings ORDER BY id DESC LIMIT 1")[0]
     assert r.ok and last["staff"] == "Гергана"

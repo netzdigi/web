@@ -59,13 +59,13 @@ def test_salon_email_falls_back_to_owner_logins(db, registry, salon_id, sender):
 def test_handoff_email_still_follows_preference(db, registry, salon_id, llm, sender):
     db.update_salon_channels(salon_id, {"notify_email_on": False})
     llm.add(response(tool("handoff_to_human", reason="оплакване")), response(text("Предадох.")))
-    registry.handle_inbound(salon_id, "viber", "h2", "недоволна съм", "Ивана")
+    registry.handle_inbound(salon_id, "facebook", "h2", "недоволна съм", "Ивана")
     assert not [m for m in sender.to("email") if m["to"] == "owner@salon.test"]
 
 
 def test_handoff_creates_notification(db, registry, salon_id, llm):
     llm.add(response(tool("handoff_to_human", reason="Иска да отмени час")), response(text("Предадох на салона.")))
-    registry.handle_inbound(salon_id, "viber", "h1", "искам да отменя", "Ивана")
+    registry.handle_inbound(salon_id, "facebook", "h1", "искам да отменя", "Ивана")
     n = db.notifications(salon_id)[0]
     assert n["kind"] == "handoff" and n["title"] == "Ивана чака вашия отговор" and "Иска да отмени час" in n["body"]
 

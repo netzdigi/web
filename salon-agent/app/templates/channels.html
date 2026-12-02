@@ -137,17 +137,6 @@
   </section>
 
   <section class="card ic">
-    <header><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6.5 4h11a2.5 2.5 0 0 1 2.5 2.5v7a2.5 2.5 0 0 1-2.5 2.5H11l-4.5 4v-4h0a2.5 2.5 0 0 1-2.5-2.5v-7A2.5 2.5 0 0 1 6.5 4z"/></svg></span>
-      <div><h2>Viber</h2><p>Чатбот на салона</p></div>
-      {% if sc.viber_token %}<span class="tag ok">свързан</span>{% else %}<span class="tag">по желание</span>{% endif %}</header>
-    <form method="post" action="/admin/channels"><input type="hidden" name="csrf" value="{{ csrf }}">
-      <label for="viber_token">Viber токен {% if sc.viber_token %}<span class="tag ok">запазен</span>{% endif %}</label>
-      <input id="viber_token" type="password" name="viber_token" autocomplete="off" placeholder="{{ 'оставете празно, за да не се променя' if sc.viber_token else 'от Rakuten Viber' }}">
-      <p class="hint">Webhook: {{ viber_webhook }}</p>
-      <div class="acts"><button class="sec">Запази</button>{% if sc.viber_token %}<button class="sec" form="f-viber">Свържи Viber</button>{% endif %}</div></form>
-  </section>
-
-  <section class="card ic">
     <header><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 17h2"/></svg></span>
       <div><h2>SMS</h2><p>Потвърждения и следващ час</p></div>
       {% if ch.sms_sender %}<span class="tag ok">настроен</span>{% else %}<span class="tag err">не е настроен</span>{% endif %}</header>
@@ -180,7 +169,7 @@
   </section>
 </div>
 
-{% for id, action in [('f-gstart','/admin/channels/google/start'),('f-gdis','/admin/channels/google/disconnect'),('f-check','/admin/channels/check-calendar'),('f-internal','/admin/channels/calendar/internal'),('f-mstart','/admin/channels/meta/start'),('f-msub','/admin/channels/meta-connect'),('f-mdis','/admin/channels/meta/disconnect'),('f-viber','/admin/channels/viber-connect')] %}
+{% for id, action in [('f-gstart','/admin/channels/google/start'),('f-gdis','/admin/channels/google/disconnect'),('f-check','/admin/channels/check-calendar'),('f-internal','/admin/channels/calendar/internal'),('f-mstart','/admin/channels/meta/start'),('f-msub','/admin/channels/meta-connect'),('f-mdis','/admin/channels/meta/disconnect')] %}
 <form id="{{ id }}" method="post" action="{{ action }}"><input type="hidden" name="csrf" value="{{ csrf }}"></form>
 {% endfor %}
 

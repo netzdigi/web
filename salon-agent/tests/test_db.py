@@ -10,16 +10,16 @@ def test_password_hashing():
 
 
 def test_tokens_are_encrypted_at_rest(db):
-    sid = make_salon(db, viber_token="super-secret-viber")
+    sid = make_salon(db, page_token="super-secret-token")
     raw = db.one("SELECT secrets FROM salons WHERE id = ?", (sid,))["secrets"]
-    assert "super-secret-viber" not in raw
-    assert db.get_salon(sid)["secrets"]["viber_token"] == "super-secret-viber"
+    assert "super-secret-token" not in raw
+    assert db.get_salon(sid)["secrets"]["meta_page_token"] == "super-secret-token"
     # anderer Schlüssel -> nicht lesbar
     other = Database(":memory:", "anderer-" + "k" * 40)
     assert other.decrypt(raw) == ""
     # leere Eingabe überschreibt vorhandenes Token nicht
-    db.update_salon_channels(sid, {}, {"viber_token": ""})
-    assert db.get_salon(sid)["secrets"]["viber_token"] == "super-secret-viber"
+    db.update_salon_channels(sid, {}, {"meta_page_token": ""})
+    assert db.get_salon(sid)["secrets"]["meta_page_token"] == "super-secret-token"
 
 
 def test_login_lockout_after_10_failures(db):
@@ -33,8 +33,8 @@ def test_login_lockout_after_10_failures(db):
 def test_customers_are_isolated_per_salon(db):
     a = make_salon(db, "a", "A")
     b = make_salon(db, "b", "B")
-    ca = db.get_or_create_customer(a, "viber", "same-id", "Ана")
-    cb = db.get_or_create_customer(b, "viber", "same-id", "Бети")
+    ca = db.get_or_create_customer(a, "facebook", "same-id", "Ана")
+    cb = db.get_or_create_customer(b, "facebook", "same-id", "Бети")
     assert ca["id"] != cb["id"]
     assert db.get_customer(ca["id"], b) is None
     db.update_customer(ca["id"], b, name="Hack")

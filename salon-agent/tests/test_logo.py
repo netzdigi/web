@@ -49,7 +49,7 @@ def test_logo_appears_in_customer_email(client, db, tenant, salon_id, sender, re
     upload(client, png_bytes(300, 300))
     v = db.get_salon(salon_id)["settings"]["logo_version"]
     t = registry.get(salon_id)
-    c = db.get_or_create_customer(salon_id, "viber", "lg", "Ива")
+    c = db.get_or_create_customer(salon_id, "facebook", "lg", "Ива")
     db.update_customer(c["id"], salon_id, email="iva@abv.bg")
     sender.sent.clear()
     assert t.booking.book(db.get_customer(c["id"], salon_id), t.booking.find_service("Педикюр"), local(2026, 12, 10, 15)).ok

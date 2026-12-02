@@ -8,7 +8,7 @@ from conftest import local, response, text, tool
 
 
 def test_booking_sends_designed_confirmation_email_with_calendar_file(db, tenant, salon_id, sender):
-    c = db.get_or_create_customer(salon_id, "viber", "u1", "Мария Иванова")
+    c = db.get_or_create_customer(salon_id, "facebook", "u1", "Мария Иванова")
     db.update_customer(c["id"], salon_id, phone="0888 123 456", email="maria@abv.bg")
     c = db.get_customer(c["id"], salon_id)
     tenant.booking.book(c, tenant.booking.find_service("Маникюр с гел лак"), local(2026, 12, 10, 15))
@@ -24,7 +24,7 @@ def test_booking_sends_designed_confirmation_email_with_calendar_file(db, tenant
 
 
 def test_no_email_when_customer_has_none_or_salon_disabled(db, tenant, salon_id, sender):
-    c = db.get_or_create_customer(salon_id, "viber", "u2", "Ана")
+    c = db.get_or_create_customer(salon_id, "facebook", "u2", "Ана")
     db.update_customer(c["id"], salon_id, phone="0888 000 000")
     tenant.booking.book(db.get_customer(c["id"], salon_id), tenant.booking.find_service("Педикюр"), local(2026, 12, 10, 10))
     assert [m for m in sender.to("email") if m["to"] != "owner@salon.test"] == []
@@ -80,7 +80,7 @@ def test_assistant_asks_for_email_and_rejects_invalid(registry, salon_id, llm, s
                       name="Ана", phone="0888 000 111", email="ana(at)abv")),
         response(text("Имейлът изглежда непълен – може ли да го проверите?")),
     )
-    registry.handle_inbound(salon_id, "viber", "u3", "10:00, Ана, 0888 000 111, ana(at)abv")
+    registry.handle_inbound(salon_id, "facebook", "u3", "10:00, Ана, 0888 000 111, ana(at)abv")
     assert llm.last_tool_results()[0]["is_error"] is True
     assert "имейл" in llm.calls[0]["system"] and "потвърждение с всички детайли" in llm.calls[0]["system"]
     llm.add(
@@ -88,7 +88,7 @@ def test_assistant_asks_for_email_and_rejects_invalid(registry, salon_id, llm, s
                       name="Ана", phone="0888 000 111", email="ana@abv.bg")),
         response(text("Готово! Изпратих потвърждение на ana@abv.bg.")),
     )
-    registry.handle_inbound(salon_id, "viber", "u3", "ana@abv.bg")
+    registry.handle_inbound(salon_id, "facebook", "u3", "ana@abv.bg")
     assert '"confirmation_email": "ana@abv.bg"' in llm.last_tool_results()[0]["content"]
     assert any(m["to"] == "ana@abv.bg" and "ics" in m for m in sender.to("email"))
 
@@ -96,7 +96,7 @@ def test_assistant_asks_for_email_and_rejects_invalid(registry, salon_id, llm, s
 def test_moved_and_cancelled_mails_are_designed(db, tenant, salon_id, sender):
     from conftest import local
 
-    c = db.get_or_create_customer(salon_id, "viber", "mv", "Ана Петрова")
+    c = db.get_or_create_customer(salon_id, "facebook", "mv", "Ана Петрова")
     db.update_customer(c["id"], salon_id, phone="0888 123 456", email="ana@abv.bg")
     c = db.get_customer(c["id"], salon_id)
     r = tenant.booking.book(c, tenant.booking.find_service("Педикюр"), local(2026, 12, 10, 15))

@@ -8,7 +8,7 @@ from app.admin import tel_href
 
 
 def visit(db, tenant, salon_id, uid, name, phone, *slots):
-    c = db.get_or_create_customer(salon_id, "viber", uid, name)
+    c = db.get_or_create_customer(salon_id, "facebook", uid, name)
     db.update_customer(c["id"], salon_id, phone=phone)
     c = db.get_customer(c["id"], salon_id)
     ids = []
@@ -58,7 +58,7 @@ def test_customer_card(client, db, tenant, salon_id, clock):
 
 def test_other_salons_customer_is_hidden(client, db):
     other = make_salon(db, "lili", "Студио Лили")
-    foreign = db.get_or_create_customer(other, "viber", "x", "Чужда")
+    foreign = db.get_or_create_customer(other, "facebook", "x", "Чужда")
     login(client)
     assert client.get(f"/admin/customers/{foreign['id']}").status_code == 404
     t = csrf(client, "/admin/customers")

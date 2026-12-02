@@ -9,7 +9,7 @@ def svc(tenant, name="Маникюр с гел лак"):
     return tenant.booking.find_service(name)
 
 
-def customer(db, salon_id, channel="viber", uid="u1", **fields):
+def customer(db, salon_id, channel="facebook", uid="u1", **fields):
     c = db.get_or_create_customer(salon_id, channel, uid, fields.pop("name", "Мария"))
     if fields:
         db.update_customer(c["id"], salon_id, **fields)
@@ -24,7 +24,7 @@ def test_booking_creates_event_confirmations_and_followup(db, tenant, salon_id, 
     assert len(events) == 1 and events[0].private["source"] == "salon-agent"
     assert events[0].end - events[0].start == timedelta(minutes=90)
     channels = sorted(m["channel"] for m in sender.sent)
-    assert channels == ["email", "email", "sms", "viber"]  # Kundin: viber+sms+email, Studio: email
+    assert channels == ["email", "email", "sms"]  # Kundin: SMS + E-Mail, Studio: E-Mail
     assert any(m["channel"] == "email" and m["to"] == "owner@salon.test" for m in sender.sent)
     fu = db.one("SELECT * FROM followups WHERE booking_id = ?", (result.booking_id,))
     assert fu["due_at"].startswith("2026-12-08T19:00")
@@ -62,17 +62,17 @@ def test_concurrent_bookings_only_one_wins(db, tenant, salon_id):
 
 
 def test_followup_offer_and_accept_with_number(db, registry, tenant, salon_id, sender, clock):
-    c = customer(db, salon_id, phone="0888 123 456")
+    c = customer(db, salon_id, phone="0888 123 456", last_inbound_at=iso(local(2026, 12, 8, 10)))  # schrieb heute -> 24-h-Fenster offen
     booking = tenant.booking.book(c, svc(tenant), local(2026, 12, 8, 15))
     clock.dt = local(2026, 12, 8, 19, 5)
     sender.sent.clear()
     assert registry.run_due_followups() == {"sent": 1}
-    offer = sender.to("viber")[0]["text"]
+    offer = sender.to("meta")[0]["text"]
     assert "1)" in offer and "3)" in offer and "януари" in offer
     fu = db.open_offer(salon_id, c["id"])
     assert len(fu["options"]) == 3
     chosen = fu["options"][1]
-    reply = registry.handle_inbound(salon_id, "viber", "u1", "2")
+    reply = registry.handle_inbound(salon_id, "facebook", "u1", "2")
     assert reply.startswith("Готово")
     new = db.future_bookings(salon_id, c["id"], local(2026, 12, 9, 0))
     assert len(new) == 1 and new[0]["start"] == iso(datetime.fromisoformat(chosen))
@@ -97,7 +97,7 @@ def test_meta_24h_rule_uses_sms_after_window(db, registry, tenant, salon_id, sen
     sender.sent.clear()
     registry.run_due_followups()
     assert [m["channel"] for m in sender.sent] == ["sms"]
-    assert "Viber, Instagram или Facebook" in sender.sent[0]["text"]
+    assert "Instagram или Facebook" in sender.sent[0]["text"] and "Viber" not in sender.sent[0]["text"]
 
 
 def test_meta_within_24h_uses_messenger(db, registry, tenant, salon_id, sender, clock):
@@ -116,7 +116,7 @@ def test_offer_expires_after_a_week(db, registry, tenant, salon_id, clock, llm):
     clock.dt = local(2026, 12, 8, 19, 5)
     registry.run_due_followups()
     clock.advance(days=8)
-    reply = registry.handle_inbound(salon_id, "viber", "u1", "1")
+    reply = registry.handle_inbound(salon_id, "facebook", "u1", "1")
     assert reply == "OK"  # keine Buchung, die KI antwortet normal
     assert len(llm.calls) == 1
 

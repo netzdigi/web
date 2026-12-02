@@ -18,36 +18,14 @@ def client(db, settings, sender, llm, calendars, clock, salon_id):
         yield c
 
 
-def viber_post(client, body: dict, token="viber-token-1", slug="bella"):
-    raw = json.dumps(body).encode()
-    sig = hmac.new(token.encode(), raw, hashlib.sha256).hexdigest()
-    return client.post(f"/webhook/viber/{slug}", content=raw, headers={"X-Viber-Content-Signature": sig})
-
-
 def meta_post(client, body: dict, secret="meta-secret"):
     raw = json.dumps(body).encode()
     sig = "sha256=" + hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
     return client.post("/webhook/meta", content=raw, headers={"X-Hub-Signature-256": sig})
 
 
-def test_viber_rejects_bad_signature(client):
-    r = client.post("/webhook/viber/bella", content=b'{"event":"message"}',
-                    headers={"X-Viber-Content-Signature": "falsch"})
-    assert r.status_code == 403
-    assert viber_post(client, {"event": "message"}, slug="unknown").status_code == 404
-
-
-def test_viber_message_gets_ai_reply(client, llm, sender):
-    llm.add(response(text("Здравейте! С какво мога да помогна?")))
-    r = viber_post(client, {"event": "message", "sender": {"id": "v-1", "name": "Мария"},
-                            "message": {"type": "text", "text": "Здравейте"}})
-    assert r.status_code == 200
-    assert sender.to("viber")[-1] == {"channel": "viber", "to": "v-1", "text": "Здравейте! С какво мога да помогна?"}
-
-
-def test_viber_conversation_started_welcome(client):
-    r = viber_post(client, {"event": "conversation_started", "user": {"id": "v-2"}})
-    assert r.status_code == 200 and "Студио Белла" in r.json()["text"]
+def test_viber_webhook_is_gone(client):
+    assert client.post("/webhook/viber/bella", content=b"{}").status_code in (404, 405)
 
 
 def test_meta_verify(client):

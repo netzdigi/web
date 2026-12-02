@@ -1,4 +1,4 @@
-"""Versand: Viber, Meta (Facebook/Instagram), SMS (Twilio), E-Mail (SMTP).
+"""Versand: Meta (Facebook/Instagram), SMS (Twilio), E-Mail (SMTP).
 
 RealSender schickt wirklich, RecordingSender merkt sich nur alles (Demo und Tests).
 Jede Methode gibt (ok, fehlermeldung) zurück und wirft nie.
@@ -19,7 +19,6 @@ from .config import Settings
 
 log = logging.getLogger(__name__)
 
-VIBER_API = "https://chatapi.viber.com/pa"
 
 
 def normalize_phone_bg(phone: str) -> str:
@@ -35,12 +34,10 @@ def normalize_phone_bg(phone: str) -> str:
 
 
 class Sender(Protocol):
-    def send_viber(self, token: str, receiver: str, text: str) -> tuple[bool, str]: ...
     def send_meta(self, page_token: str, recipient: str, text: str) -> tuple[bool, str]: ...
     def send_sms(self, sender_name: str, phone: str, text: str) -> tuple[bool, str]: ...
     def send_email(self, to: str, subject: str, text: str, html: str | None = None, ics: str | None = None,
                    reply_to: str | None = None, from_name: str | None = None) -> tuple[bool, str]: ...
-    def set_viber_webhook(self, token: str, url: str) -> tuple[bool, str]: ...
     def subscribe_meta_page(self, page_id: str, page_token: str) -> tuple[bool, str]: ...
 
 
@@ -56,9 +53,6 @@ class RecordingSender:
         if channel in self.fail_channels:
             return False, "simulierter Fehler"
         return True, ""
-
-    def send_viber(self, token, receiver, text):
-        return self._record("viber", to=receiver, text=text)
 
     def send_meta(self, page_token, recipient, text):
         return self._record("meta", to=recipient, text=text)
@@ -77,9 +71,6 @@ class RecordingSender:
         if from_name:
             data["from_name"] = from_name
         return self._record("email", **data)
-
-    def set_viber_webhook(self, token, url):
-        return self._record("viber_webhook", url=url)
 
     def subscribe_meta_page(self, page_id, page_token):
         return self._record("meta_subscribe", page=page_id)
@@ -112,40 +103,6 @@ class RealSender:
     def __init__(self, settings: Settings):
         self.s = settings
         self.http = httpx.Client(timeout=15)
-
-    def send_viber(self, token, receiver, text):
-        if not token:
-            return False, "няма Viber токен"
-        try:
-            r = self.http.post(
-                f"{VIBER_API}/send_message",
-                headers={"X-Viber-Auth-Token": token},
-                json={"receiver": receiver, "type": "text", "text": text,
-                      "sender": {"name": "Рецепция"}},
-            )
-            data = r.json()
-            if data.get("status") == 0:
-                return True, ""
-            return False, f"Viber: {data.get('status_message', r.text)}"
-        except Exception as exc:  # noqa: BLE001
-            log.exception("Viber-Versand fehlgeschlagen")
-            return False, f"Viber: {exc}"
-
-    def set_viber_webhook(self, token, url):
-        try:
-            r = self.http.post(
-                f"{VIBER_API}/set_webhook",
-                headers={"X-Viber-Auth-Token": token},
-                json={"url": url, "send_name": True,
-                      "event_types": ["delivered", "seen", "failed", "subscribed",
-                                      "unsubscribed", "conversation_started"]},
-            )
-            data = r.json()
-            if data.get("status") == 0:
-                return True, ""
-            return False, data.get("status_message", r.text)
-        except Exception as exc:  # noqa: BLE001
-            return False, str(exc)
 
     def subscribe_meta_page(self, page_id, page_token):
         """Meldet die Facebook-Seite bei der Meta-App an, damit Nachrichten (auch Instagram) ankommen."""

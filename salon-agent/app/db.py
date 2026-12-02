@@ -1,7 +1,7 @@
 """SQLite-Datenbank: Studios, Benutzer, Kundinnen, Nachrichten, Buchungen, Folgetermine, Übergaben.
 
 Jede Tabelle mit Kundendaten hat eine Spalte salon_id; Abfragen für ein Studio filtern immer danach.
-Tokens (Viber, Meta) werden mit Fernet verschlüsselt, Passwörter mit scrypt gehasht.
+Tokens (Meta, Google) werden mit Fernet verschlüsselt, Passwörter mit scrypt gehasht.
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from typing import Any
 
 from cryptography.fernet import Fernet, InvalidToken
 
-SECRET_FIELDS = ("viber_token", "meta_page_token", "google_refresh_token", "meta_user_token")
+SECRET_FIELDS = ("meta_page_token", "google_refresh_token", "meta_user_token")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS salons (

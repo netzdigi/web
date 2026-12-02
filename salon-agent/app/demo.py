@@ -45,7 +45,7 @@ def build_demo(db: Database, calendars: dict[int, MemoryCalendar]) -> None:
     cal.create_event(at(2, 9), at(2, 11), "Изграждане с гел – Ани")
 
     # Kundinnen mit Chats
-    maria = db.get_or_create_customer(bella, "viber", "demo-viber-maria", "Мария")
+    maria = db.get_or_create_customer(bella, "instagram", "demo-ig-maria", "Мария")
     db.update_customer(maria["id"], bella, phone="0888 123 456")
     for direction, author, text in [
         ("in", "customer", "Здравейте, искам маникюр с гел лак в четвъртък следобед"),
@@ -74,7 +74,7 @@ def build_demo(db: Database, calendars: dict[int, MemoryCalendar]) -> None:
     db.execute("UPDATE customers SET last_inbound_at = ? WHERE id = ?", (iso(utcnow() - timedelta(days=2)), petya["id"]))
 
     # Ein Chat im anderen Studio – darf im Studio Bella nie sichtbar sein
-    other_c = db.get_or_create_customer(lili, "viber", "demo-viber-lili", "Клиентка на Лили")
+    other_c = db.get_or_create_customer(lili, "facebook", "demo-fb-lili", "Клиентка на Лили")
     db.add_message(lili, other_c["id"], "in", "customer", "Здравейте!")
 
 

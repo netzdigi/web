@@ -26,7 +26,6 @@ followup_days_min: 25
 followup_days_max: 30
 followup_send_hour: 19
 confirm_channels:
-  viber: true
   sms: true
   email: true
 services:

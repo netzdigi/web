@@ -105,14 +105,14 @@ def llm():
     return FakeLLM()
 
 
-def make_salon(db: Database, slug: str = "bella", name: str = "Студио Белла", viber_token: str = "viber-token-1",
+def make_salon(db: Database, slug: str = "bella", name: str = "Студио Белла", page_token: str = "page-token",
                meta_page_id: str = "", meta_ig_id: str = "") -> int:
     data = load_salon_yaml()
     data["name"] = name
     sid = db.create_salon(slug, name, data)
     db.update_salon_channels(sid, {"calendar_id": "test", "sms_sender": "Bella", "notify_email": "owner@salon.test",
                                    "meta_page_id": meta_page_id, "meta_ig_id": meta_ig_id},
-                             {"viber_token": viber_token, "meta_page_token": "page-token"})
+                             {"meta_page_token": page_token})
     return sid
 
 

@@ -1,8 +1,8 @@
 # Salon Асистент – Projektkontext für Claude Code
 
 Multi-Studio-Plattform: KI-Rezeption für Beauty-Salons in Bulgarien. Kundinnen schreiben über
-Viber / Instagram / Facebook Messenger, der Agent (Claude) antwortet auf Bulgarisch, bucht in
-Google Calendar, bestätigt per Viber/SMS/E-Mail und schlägt Folgetermine (25–30 Tage) vor.
+Instagram / Facebook Messenger, der Agent (Claude) antwortet auf Bulgarisch, bucht im
+eingebauten Kalender (oder Google Calendar), bestätigt per E-Mail/SMS und schlägt Folgetermine (25–30 Tage) vor.
 Jedes Studio hat einen eigenen Login im Admin-Bereich (FastAPI + Jinja2, UI auf Bulgarisch).
 
 ## Befehle
@@ -13,8 +13,7 @@ Jedes Studio hat einen eigenen Login im Admin-Bereich (FastAPI + Jinja2, UI auf 
 - Server: `uvicorn app.main:create_app --factory --port 8000`
 
 ## Architektur
-- `app/main.py` – App-Fabrik, Webhooks `/webhook/viber/{slug}` (Signatur mit Studio-Token),
-  `/webhook/meta` (eine Meta-App, Routing über entry.id → meta_page_id/meta_ig_id)
+- `app/main.py` – App-Fabrik, Landingpage `/`, Webhook `/webhook/meta` (eine Meta-App, Routing über entry.id → meta_page_id/meta_ig_id)
 - `app/admin.py` + `app/templates/` – Admin. `ctx(request)` liefert (user, salon_id) und
   erzwingt die Mandanten-Trennung; jede POST-Route ruft `form_checked` (CSRF)
 - `app/tenants.py` – `Registry.get(salon_id)` baut pro Anfrage Tenant (Config aus DB,
@@ -25,7 +24,7 @@ Jedes Studio hat einen eigenen Login im Admin-Bereich (FastAPI + Jinja2, UI auf 
   Folgetermine. `app/slots.py` – reine Slot-Logik (KI erfindet nie Uhrzeiten)
 - `app/db.py` – SQLite; Tokens mit Fernet (Schlüssel aus APP_SECRET_KEY) verschlüsselt,
   Passwörter scrypt
-- `app/messaging.py` – RealSender (Viber, Meta Graph, Twilio, SMTP) / RecordingSender (Demo/Tests)
+- `app/messaging.py` – RealSender (Meta Graph, Twilio, SMTP; Gmail-API über das Google-Konto des Salons) / RecordingSender (Demo/Tests)
 
 ## Regeln
 - Jede DB-Abfrage im Admin nach `salon_id` filtern; Kundinnen nur via `get_customer(cid, sid)`.

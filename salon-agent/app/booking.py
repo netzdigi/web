@@ -298,8 +298,6 @@ class BookingService:
         short = f"Записан час: {when}, {service_name}. {self.settings.get('name', '')}".strip()
 
         sent: dict[str, bool] = {}
-        if conf.get("viber", True) and customer["channel"] == "viber":
-            sent["viber"] = self._deliver(customer, "viber", "confirmation", customer["channel_user_id"], text)
         if conf.get("sms", True) and customer.get("phone"):
             sent["sms"] = self._deliver(customer, "sms", "confirmation", customer["phone"], short)
         if conf.get("email", True) and customer.get("email"):
@@ -312,9 +310,7 @@ class BookingService:
 
     def _deliver(self, customer: dict | None, channel: str, kind: str, recipient: str,
                  text: str, subject: str = "", html: str | None = None, ics: str | None = None) -> bool:
-        if channel == "viber":
-            ok, err = self.sender.send_viber(self.secrets.get("viber_token", ""), recipient, text)
-        elif channel == "meta":
+        if channel == "meta":
             ok, err = self.sender.send_meta(self.secrets.get("meta_page_token", ""), recipient, text)
         elif channel == "sms":
             sender_name = self.channels.get("sms_sender", "")
@@ -339,9 +335,7 @@ class BookingService:
         return ok
 
     def send_to_customer(self, customer: dict, text: str, kind: str = "reply") -> bool:
-        """Antwort im Kanal der Kundin (Viber/Meta). 'test' = Testchat im Admin, kein Versand."""
-        if customer["channel"] == "viber":
-            return self._deliver(customer, "viber", kind, customer["channel_user_id"], text)
+        """Antwort im Kanal der Kundin (Facebook/Instagram). 'test' = Testchat im Admin, kein Versand."""
         if customer["channel"] in ("facebook", "instagram"):
             return self._deliver(customer, "meta", kind, customer["channel_user_id"], text)
         return True
@@ -379,7 +373,7 @@ class BookingService:
         start, end = start.astimezone(self.tz), end.astimezone(self.tz)
         who = customer.get("name") or "Клиентка"
         when = format_dt_bg(start, self.tz)
-        channel = {"viber": "Viber", "facebook": "Facebook", "instagram": "Instagram"}.get(customer["channel"],
+        channel = {"facebook": "Facebook", "instagram": "Instagram"}.get(customer["channel"],
                                                                                          customer["channel"])
         self.notify_salon(
             "booking", f"Нов час: {who} · {when}",
@@ -576,8 +570,6 @@ class BookingService:
     # --- Folgetermine -------------------------------------------------------
     def _offer_channel(self, customer: dict) -> str | None:
         now = self.now()
-        if customer["channel"] == "viber" and self.secrets.get("viber_token"):
-            return "viber"
         last_in = parse_iso(customer.get("last_inbound_at"))
         if customer["channel"] in ("facebook", "instagram") and last_in and now - last_in < META_WINDOW:
             return "meta"
@@ -626,13 +618,13 @@ class BookingService:
         lines = [f"{i}) {format_dt_bg(o, self.tz)}" for i, o in enumerate(options, 1)]
         nums = ", ".join(str(i) for i in range(1, len(options) + 1))
         greeting = f"Здравейте, {name}!" if name else "Здравейте!"
-        if channel in ("viber", "meta"):
+        if channel == "meta":
             how = f"Отговорете с номера ({nums}) и ще ви запишем."
         else:
-            how = f"Пишете ни номера ({nums}) във Viber, Instagram или Facebook или се обадете на {s.get('phone', '')}."
+            how = f"Пишете ни номера ({nums}) в Instagram или Facebook или се обадете на {s.get('phone', '')}."
         text = (f"{greeting} Благодарим ви за посещението в {s.get('name', '')}. "
                 f"Да ви запазим ли следващ час за „{service['name']}“?\n" + "\n".join(lines) + f"\n{how}")
-        recipient = {"viber": customer["channel_user_id"], "meta": customer["channel_user_id"],
+        recipient = {"meta": customer["channel_user_id"],
                      "sms": customer.get("phone", ""), "email": customer.get("email", "")}[channel]
         ok = self._deliver(customer, channel, "followup", recipient, text,
                            subject=f"Следващ час – {s.get('name', '')}")
@@ -641,7 +633,7 @@ class BookingService:
             return "failed"
         self.db.update_followup(fu["id"], self.salon_id, "sent",
                                 options=[o.isoformat() for o in options], channel=channel)
-        if channel in ("viber", "meta"):
+        if channel == "meta":
             self.db.add_message(self.salon_id, customer["id"], "out", "system", text)
         return "sent"
 

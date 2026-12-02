@@ -17,7 +17,7 @@ from .slots import WEEKDAY_KEYS, WEEKDAYS_BG, WEEKDAYS_BG_SHORT, format_dt_bg
 router = APIRouter(prefix="/admin")
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
-CHANNEL_LABELS = {"viber": "Viber", "facebook": "Facebook", "instagram": "Instagram", "test": "Тест"}
+CHANNEL_LABELS = {"facebook": "Facebook", "instagram": "Instagram", "test": "Тест", "phone": "Телефон", "email": "Имейл"}
 STATUS_LABELS = {"confirmation": "потвърждение", "followup": "следващ час", "notification": "известие",
                  "cancellation": "отказ",
                  "reply": "отговор", "staff": "отговор от салона"}
@@ -289,7 +289,6 @@ def overview(request: Request, day: int = 0):
         ("Работно време", bool(salon["settings"].get("opening_hours")), "/admin/hours"),
         ("Календар", True, "/admin/calendar"),
         ("Имейл за известия", bool(ch.get("notify_email")), "/admin/channels"),
-        ("Viber", bool(salon["secrets"].get("viber_token")), "/admin/channels"),
         ("Facebook / Instagram", bool(ch.get("meta_page_id") or ch.get("meta_ig_id")), "/admin/channels"),
         ("SMS подател", bool(ch.get("sms_sender")), "/admin/channels"),
     ]
@@ -799,7 +798,7 @@ async def settings_save(request: Request):
     salon = db.get_salon(sid)
     s = dict(salon["settings"])
     errors = []
-    for key in ("info", "address", "phone", "welcome"):
+    for key in ("info", "address", "phone"):
         s[key] = str(form.get(key, "")).strip()
     s["slot_step_minutes"] = _int(form, "slot_step_minutes", 30, 5, 120)
     s["min_notice_minutes"] = _int(form, "min_notice_minutes", 120, 0, 7 * 24 * 60)
@@ -810,7 +809,7 @@ async def settings_save(request: Request):
     s["followup_days_min"] = _int(form, "followup_days_min", 25, 1, 120)
     s["followup_days_max"] = max(s["followup_days_min"], _int(form, "followup_days_max", 30, 1, 120))
     s["followup_send_hour"] = _int(form, "followup_send_hour", 19, 8, 21)
-    s["confirm_channels"] = {k: form.get(f"confirm_{k}") == "1" for k in ("viber", "sms", "email")}
+    s["confirm_channels"] = {k: form.get(f"confirm_{k}") == "1" for k in ("sms", "email")}
     name = str(form.get("name", "")).strip() or salon["name"]
     db.update_salon_settings(sid, s, name=name)
     flash(request, "Запазено." if not errors else "Запазено с грешки: " + "; ".join(errors),
@@ -1032,7 +1031,6 @@ def channels_page(request: Request):
              for l in salon["channels"].get("ext_calendars", []) or []]
     feeds = [(label, url, "webcal://" + url.split("://", 1)[1]) for label, url in feeds]
     return render(request, "channels.html", "channels", feeds=feeds, links=links, team=team,
-                  viber_webhook=f"{base}/webhook/viber/{salon['slug']}",
                   meta_webhook=f"{base}/webhook/meta", oauth=_oauth(request),
                   deliveries=_db(request).deliveries(sid))
 
@@ -1057,7 +1055,7 @@ async def channels_save(request: Request):
         channels["notify_phone"] = phone
         for key in ("notify_on_booking", "notify_on_handoff", "notify_on_cancel", "notify_email_on", "notify_sms"):
             channels[key] = form.get(key) == "1"
-    secrets_in = {k: str(form.get(k, "")).strip() for k in ("viber_token", "meta_page_token") if k in form}
+    secrets_in = {k: str(form.get(k, "")).strip() for k in ("meta_page_token",) if k in form}
     db = _db(request)
     if channels.get("meta_page_id") or channels.get("meta_ig_id"):
         for meta_id in filter(None, (channels.get("meta_page_id"), channels.get("meta_ig_id"))):
@@ -1068,33 +1066,6 @@ async def channels_save(request: Request):
     db.update_salon_channels(sid, channels, secrets_in)
     _registry(request).reset_calendar(sid)
     flash(request, "Запазено.")
-    return _redirect("/admin/channels")
-
-
-@router.post("/channels/check-calendar")
-async def channels_check_calendar(request: Request):
-    await form_checked(request)
-    _, sid = ctx(request)
-    try:
-        ok, msg = _registry(request).get(sid).calendar.check()
-    except Exception as exc:  # noqa: BLE001
-        ok, msg = False, f"Грешка: {exc.__class__.__name__}. Проверете ID на календара и файла на service account."
-    flash(request, msg, "ok" if ok else "error")
-    return _redirect("/admin/channels")
-
-
-@router.post("/channels/viber-connect")
-async def channels_viber_connect(request: Request):
-    await form_checked(request)
-    _, sid = ctx(request)
-    salon = _db(request).get_salon(sid)
-    token = salon["secrets"].get("viber_token")
-    if not token:
-        flash(request, "Първо въведете Viber токен.", "error")
-        return _redirect("/admin/channels")
-    url = f"{request.app.state.settings.base_url}/webhook/viber/{salon['slug']}"
-    ok, err = _registry(request).sender.set_viber_webhook(token, url)
-    flash(request, "Viber е свързан." if ok else f"Viber: {err}", "ok" if ok else "error")
     return _redirect("/admin/channels")
 
 
@@ -1114,6 +1085,18 @@ def _state_ok(request: Request, provider: str, sid: int, state: str | None) -> b
     saved = request.session.pop("oauth", None)
     return bool(saved) and saved.get("p") == provider and saved.get("sid") == sid \
         and secrets.compare_digest(str(saved.get("s", "")), str(state or ""))
+
+
+@router.post("/channels/check-calendar")
+async def channels_check_calendar(request: Request):
+    await form_checked(request)
+    _, sid = ctx(request)
+    try:
+        ok, msg = _registry(request).get(sid).calendar.check()
+    except Exception as exc:  # noqa: BLE001
+        ok, msg = False, f"Грешка: {exc.__class__.__name__}. Проверете ID на календара и файла на service account."
+    flash(request, msg, "ok" if ok else "error")
+    return _redirect("/admin/channels")
 
 
 @router.post("/channels/google/start")

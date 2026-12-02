@@ -111,7 +111,7 @@ def cmd_import_salon(args) -> int:
         return 1
     salon_id = db.create_salon(slug, data["name"], data)
     db.create_user(args.email, pw, "salon", salon_id)
-    print(f"Studio „{data['name']}“ angelegt (Webhook Viber: /webhook/viber/{slug}).")
+    print(f"Studio „{data['name']}“ angelegt (Kurzname: {slug}).")
     return 0
 
 

@@ -59,7 +59,7 @@ def test_db_calendar_crud_and_salon_isolation(db, salon_id):
 def test_ai_booking_goes_into_builtin_calendar(db, reg, internal):
     tenant = reg.get(internal)
     assert isinstance(tenant.calendar, DbCalendar)
-    c = db.get_or_create_customer(internal, "viber", "u1", "Мария")
+    c = db.get_or_create_customer(internal, "facebook", "u1", "Мария")
     db.update_customer(c["id"], internal, phone="0888 123 456")
     r = tenant.booking.book(db.get_customer(c["id"], internal), tenant.booking.find_service("Педикюр"), local(2026, 12, 10, 15))
     assert r.ok

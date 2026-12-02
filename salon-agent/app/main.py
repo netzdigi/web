@@ -1,4 +1,4 @@
-"""App-Fabrik und Webhooks (Viber pro Studio, eine Meta-App für alle Studios)."""
+"""App-Fabrik und Webhooks (eine Meta-App für alle Studios: Facebook Messenger und Instagram)."""
 from __future__ import annotations
 
 import hashlib
@@ -200,35 +200,6 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     @app.get("/health")
     def health():
         return {"ok": True}
-
-    # --- Viber ---------------------------------------------------------------
-    @app.post("/webhook/viber/{slug}")
-    async def viber_webhook(slug: str, request: Request, background: BackgroundTasks):
-        salon = db.get_salon_by_slug(slug)
-        if not salon:
-            return Response(status_code=404)
-        token = salon["secrets"].get("viber_token", "")
-        body = await request.body()
-        signature = request.headers.get("X-Viber-Content-Signature", "")
-        expected = hmac.new(token.encode(), body, hashlib.sha256).hexdigest()
-        if not token or not hmac.compare_digest(signature, expected):
-            return Response(status_code=403)
-        data = json.loads(body or b"{}")
-        event = data.get("event")
-        if event == "conversation_started":
-            welcome = salon["settings"].get("welcome") or (
-                f"Здравейте! Аз съм виртуалната рецепционистка на {salon['name']}. "
-                "Пишете ми и ще ви запиша час."
-            )
-            return JSONResponse({"sender": {"name": "Рецепция"}, "type": "text", "text": welcome})
-        if event == "message":
-            message = data.get("message", {})
-            if message.get("type") == "text":
-                sender_info = data.get("sender", {})
-                background.add_task(registry.handle_inbound, salon["id"], "viber",
-                                    sender_info.get("id", ""), message.get("text", ""),
-                                    sender_info.get("name", ""))
-        return Response(status_code=200)
 
     # --- Meta (Facebook Messenger + Instagram) ------------------------------
     @app.get("/webhook/meta")

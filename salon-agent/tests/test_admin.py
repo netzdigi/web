@@ -52,7 +52,7 @@ def test_post_without_csrf_is_rejected(client):
 
 def test_salon_cannot_see_other_salons_chats(client, db):
     other = make_salon(db, "lili", "Студио Лили")
-    foreign = db.get_or_create_customer(other, "viber", "x", "Чужда")
+    foreign = db.get_or_create_customer(other, "facebook", "x", "Чужда")
     db.add_message(other, foreign["id"], "in", "customer", "тайно")
     login(client)
     assert client.get(f"/admin/chats/{foreign['id']}").status_code == 404
@@ -63,12 +63,12 @@ def test_salon_cannot_see_other_salons_chats(client, db):
 
 
 def test_staff_reply_pauses_ai_and_sends(client, db, salon_id, sender):
-    c = db.get_or_create_customer(salon_id, "viber", "v1", "Мария")
+    c = db.get_or_create_customer(salon_id, "facebook", "v1", "Мария")
     db.add_message(salon_id, c["id"], "in", "customer", "Здравейте")
     login(client)
     token = csrf(client, f"/admin/chats/{c['id']}")
     client.post(f"/admin/chats/{c['id']}/reply", data={"csrf": token, "text": "Здравейте, Мария!"})
-    assert sender.to("viber")[-1]["text"] == "Здравейте, Мария!"
+    assert sender.to("meta")[-1]["text"] == "Здравейте, Мария!"
     assert db.get_customer(c["id"], salon_id)["ai_paused"] == 1
     client.post(f"/admin/chats/{c['id']}/ai", data={"csrf": token, "paused": "0"})
     assert db.get_customer(c["id"], salon_id)["ai_paused"] == 0
@@ -82,7 +82,7 @@ def test_settings_save_hours_and_rules(client, db, salon_id):
     s = db.get_salon(salon_id)
     assert s["name"] == "Белла Студио"
     assert s["settings"]["opening_hours"]["mon"] == ["09:00", "19:00"]  # Öffnungszeiten bleiben unverändert
-    assert s["settings"]["confirm_channels"] == {"viber": False, "sms": True, "email": False}
+    assert s["settings"]["confirm_channels"] == {"sms": True, "email": False}
     assert len(s["settings"]["services"]) == 5  # Leistungen bleiben unverändert
 
 
@@ -131,14 +131,14 @@ def test_channels_keep_token_and_block_duplicate_meta_id(client, db, salon_id):
     login(client)
     token = csrf(client, "/admin/channels")
     page = client.get("/admin/channels").text
-    assert "viber-token-1" not in page and "запазен" in page
-    client.post("/admin/channels", data={"csrf": token, "calendar_id": "cal@x", "viber_token": "",
+    assert "page-token" not in page and "запазен" in page
+    client.post("/admin/channels", data={"csrf": token, "calendar_id": "cal@x", "meta_page_token": "",
                                          "sms_sender": "Bella", "meta_page_id": "TAKEN"})
     assert db.get_salon(salon_id)["channels"]["meta_page_id"] == "PAGE1"  # abgelehnt
-    client.post("/admin/channels", data={"csrf": token, "calendar_id": "cal@x", "viber_token": "",
+    client.post("/admin/channels", data={"csrf": token, "calendar_id": "cal@x", "meta_page_token": "",
                                          "sms_sender": "Bella", "meta_page_id": "NEW"})
     s = db.get_salon(salon_id)
-    assert s["channels"]["meta_page_id"] == "NEW" and s["secrets"]["viber_token"] == "viber-token-1"
+    assert s["channels"]["meta_page_id"] == "NEW" and s["secrets"]["meta_page_token"] == "page-token"
 
 
 def test_meta_connect_subscribes_page(client, db, salon_id, sender):
@@ -224,7 +224,7 @@ def test_hours_page_rejects_bad_input(client, db, salon_id):
 def test_dashboard_day_board_shows_timeline_gauge_and_days(client, db, tenant, salon_id, clock):
     from conftest import local
 
-    c = db.get_or_create_customer(salon_id, "viber", "d1", "Мария")
+    c = db.get_or_create_customer(salon_id, "facebook", "d1", "Мария")
     db.update_customer(c["id"], salon_id, phone="0888 123 456")
     c = db.get_customer(c["id"], salon_id)
     assert tenant.booking.book(c, tenant.booking.find_service("Педикюр"), local(2026, 12, 7, 15)).ok

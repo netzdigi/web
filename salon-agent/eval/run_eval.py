@@ -151,15 +151,15 @@ def run_scenario(sc: Scenario, settings: Settings, llm: AnthropicLLM) -> Result:
     start = time.time()
     try:
         if sc.setup_booking:
-            c = db.get_or_create_customer(sid, "viber", "eval", "Мария")
+            c = db.get_or_create_customer(sid, "facebook", "eval", "Мария")
             db.update_customer(c["id"], sid, phone="0888 123 456")
             t = registry.get(sid)
             t.booking.book(db.get_customer(c["id"], sid), t.booking.find_service("Педикюр"),
                            (NOW + timedelta(days=2)).replace(hour=11))
         for msg in sc.turns:
-            reply = registry.handle_inbound(sid, "viber", "eval", msg, "")
+            reply = registry.handle_inbound(sid, "facebook", "eval", msg, "")
             replies.append(reply or "")
-        customer_id = db.get_or_create_customer(sid, "viber", "eval")["id"]
+        customer_id = db.get_or_create_customer(sid, "facebook", "eval")["id"]
     except Exception as exc:  # noqa: BLE001
         error = f"{exc.__class__.__name__}: {exc}"
     finally:

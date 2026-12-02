@@ -171,7 +171,7 @@ def test_phone_appointment_blocks_the_assistant(db, registry, salon_id):
     slots = b.free_slots(ped, date(2026, 12, 8), date(2026, 12, 8), limit=50, max_per_day=None)
     assert local(2026, 12, 8, 15) not in slots and local(2026, 12, 8, 14, 30) not in slots
     assert local(2026, 12, 8, 16) in slots
-    c = db.get_or_create_customer(salon_id, "viber", "x", "Ана")
+    c = db.get_or_create_customer(salon_id, "facebook", "x", "Ана")
     db.update_customer(c["id"], salon_id, phone="0888 000 000")
     assert not b.book(db.get_customer(c["id"], salon_id), ped, local(2026, 12, 8, 15, 30)).ok
     assert not b.free_slots(ped, date(2026, 12, 24), date(2026, 12, 24))  # Urlaub ganztägig

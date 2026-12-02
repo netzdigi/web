@@ -12,7 +12,7 @@ from conftest import SECRET, local, response, text, tool
 
 
 def booked(db, tenant, salon_id, uid="c1", hour=15, day=10, email="maria@abv.bg"):
-    c = db.get_or_create_customer(salon_id, "viber", uid, "Мария Иванова")
+    c = db.get_or_create_customer(salon_id, "facebook", uid, "Мария Иванова")
     db.update_customer(c["id"], salon_id, phone="0888 123 456", email=email)
     c = db.get_customer(c["id"], salon_id)
     r = tenant.booking.book(c, tenant.booking.find_service("Педикюр"), local(2026, 12, day, hour))
@@ -42,7 +42,7 @@ def test_cancel_frees_slot_stops_followup_and_notifies(db, tenant, salon_id, sen
 
 def test_cancel_rules_owner_and_notice(db, tenant, salon_id, clock):
     c, r = booked(db, tenant, salon_id)
-    other = db.get_or_create_customer(salon_id, "viber", "x", "Друга")
+    other = db.get_or_create_customer(salon_id, "facebook", "x", "Друга")
     assert tenant.booking.cancel(r.booking_id, customer_id=other["id"], reason="x").message == "Не намерих такъв час."
     clock.dt = local(2026, 12, 10, 6)  # 9 Stunden vorher, Frist 12 h
     res = tenant.booking.cancel(r.booking_id, customer_id=c["id"], reason="болна съм")
@@ -53,7 +53,7 @@ def test_cancel_rules_owner_and_notice(db, tenant, salon_id, clock):
 def test_assistant_cancels_after_confirmation(db, registry, tenant, salon_id, llm):
     c, r = booked(db, tenant, salon_id)
     llm.add(response(tool("get_my_appointments")), response(text("Имате педикюр в четвъртък в 15:00. Да го откажа ли?")))
-    registry.handle_inbound(salon_id, "viber", "c1", "искам да откажа часа си")
+    registry.handle_inbound(salon_id, "facebook", "c1", "искам да откажа часа си")
     mine = json.loads(llm.last_tool_results()[0]["content"])
     assert mine[0]["booking_id"] == r.booking_id and mine[0]["when"] == "чт, 10 декември, 15:00"
     system = llm.calls[0]["system"]
@@ -61,11 +61,11 @@ def test_assistant_cancels_after_confirmation(db, registry, tenant, salon_id, ll
     assert "Отказ, преместване" not in system
     llm.add(response(tool("cancel_appointment", booking_id=r.booking_id, reason="")),
             response(text("Ще ми кажете ли защо отказвате?")))
-    registry.handle_inbound(salon_id, "viber", "c1", "да")
+    registry.handle_inbound(salon_id, "facebook", "c1", "да")
     assert llm.last_tool_results()[0]["is_error"] and "причина" in llm.last_tool_results()[0]["content"]
     llm.add(response(tool("cancel_appointment", booking_id=r.booking_id, reason="заминавам в командировка")),
             response(text("Готово, часът е отказан.")))
-    reply = registry.handle_inbound(salon_id, "viber", "c1", "заминавам в командировка")
+    reply = registry.handle_inbound(salon_id, "facebook", "c1", "заминавам в командировка")
     assert reply == "Готово, часът е отказан." and json.loads(llm.last_tool_results()[0]["content"])["cancelled"]
     assert db.get_customer(c["id"], salon_id)["ai_paused"] == 0  # keine Übergabe nötig
     assert db.get_booking(r.booking_id, salon_id)["cancel_reason"] == "заминавам в командировка"
@@ -74,7 +74,7 @@ def test_assistant_cancels_after_confirmation(db, registry, tenant, salon_id, ll
 def test_assistant_cannot_cancel_foreign_booking(db, registry, tenant, salon_id, llm):
     _, r = booked(db, tenant, salon_id)
     llm.add(response(tool("cancel_appointment", booking_id=r.booking_id, reason="x")), response(text("Не намерих такъв час.")))
-    registry.handle_inbound(salon_id, "viber", "stranger", "откажи час " + str(r.booking_id))
+    registry.handle_inbound(salon_id, "facebook", "stranger", "откажи час " + str(r.booking_id))
     assert llm.last_tool_results()[0]["is_error"] and db.get_booking(r.booking_id, salon_id)["status"] == "booked"
 
 

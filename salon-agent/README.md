@@ -1,8 +1,8 @@
 # Salon Асистент – KI-Rezeption für mehrere Studios
 
 Eine Plattform, auf der **beliebig viele Beauty-Studios** ihre eigene virtuelle Rezeptionistin haben:
-Sie antwortet Kundinnen **auf Bulgarisch** in Viber, Instagram und Facebook, bucht Termine im
-**eingebauten Kalender** (oder auf Wunsch in Google Calendar) des Studios, schickt **Bestätigungen per Viber, SMS und E-Mail** und schlägt
+Sie antwortet Kundinnen **auf Bulgarisch** in Instagram und Facebook, bucht Termine im
+**eingebauten Kalender** (oder auf Wunsch in Google Calendar) des Studios, schickt **Bestätigungen per E-Mail und SMS** und schlägt
 **Folgetermine 25–30 Tage später** vor. Jedes Studio hat einen **eigenen Login** im Admin-Bereich.
 
 ## Schnell anschauen (ohne Einrichtung)
@@ -48,7 +48,7 @@ genau einem Studio, und jede Admin-Abfrage filtert nach dem Studio der eingelogg
 | **Екип** (Team) | Mitarbeiterinnen mit Funktion, Leistungen, Arbeitstagen und optional eigenem Google Kalender. Die KI bucht parallel bei der passenden freien Person und nennt sie |
 | **Клиенти** (Kundinnen) | Suche nach Name/Telefon/E-Mail, Anzahl Termine, letzter Termin |
 | **Настройки** (Einstellungen) | Salon-Infos (auch für die KI), Öffnungszeiten, Buchungsregeln, Folgetermin-Tage und Uhrzeit, Bestätigungskanäle, Leistungen mit Dauer und Preis |
-| **Канали** (Kanäle) | Google-Kalender-ID, Viber-Token, Facebook-/Instagram-IDs und Token, SMS-Absender, E-Mail für Benachrichtigungen; Knöpfe „Kalender prüfen“ und „Viber verbinden“; Protokoll der Bestätigungen |
+| **Канали** (Kanäle) | Google-Kalender-ID, Facebook-/Instagram-IDs und Token, SMS-Absender, E-Mail für Benachrichtigungen; Knopf „Kalender prüfen“; Protokoll der Bestätigungen |
 | **Профил** | Passwort ändern |
 
 Antwortet das Studio selbst im Chat, pausiert die KI für diese Kundin automatisch, damit sich
@@ -73,8 +73,6 @@ der letzten Nachricht der Kundin möglich (Meta-Regel); die Seite zeigt das an.
    - Kalender: ohne Einrichtung aktiv (eingebaut). Optional Google Calendar: unter „Интеграции“ auf „Свържи с Google“ klicken und den Kalender wählen
      (`ANLEITUNG-GOOGLE.md`), oder alternativ den Kalender mit der E-Mail des Service-Accounts teilen
      (Recht „Änderungen an Terminen vornehmen“), Kalender-ID eintragen, „Kalender prüfen“
-   - Viber: Bot bei Rakuten Viber beantragen, Token eintragen, „Viber verbinden“
-     (Webhook `BASE_URL/webhook/viber/<studio>` wird automatisch gesetzt)
    - Facebook-Seite/Instagram: Page-ID, Instagram-ID und Page Token eintragen, dann „Свържи Facebook / Instagram“
      (Schritt für Schritt: `ANLEITUNG-FACEBOOK-INSTAGRAM.md`)
    - SMS-Absendername (max. 11 Zeichen, vorher bei Twilio für Bulgarien prüfen)
@@ -94,9 +92,6 @@ für die Beispiel-Leistungen neuer Studios).
   springt serverseitig automatisch ein Ersatzmodell ein (`fallbacks: "default"`); klappt auch das nicht,
   bekommt die Kundin eine höfliche Standardantwort und das Studio übernimmt.
 
-- **Viber:** neue Bots kosten laut Viber 100 € im Monat pro Bot, plus Gebühr für Nachrichten, die der
-  Bot selbst startet (z. B. Folgetermin am Abend). Antworten im Gespräch sind inklusive. Viber nur
-  für Studios anbieten, die das bezahlen; sonst im Admin Viber-Bestätigungen ausschalten.
 - **Instagram/Facebook:** Nachrichten nur innerhalb von 24 Stunden nach der Kundin; Folgetermine
   gehen deshalb per SMS/E-Mail.
 - **SMS:** Kyrillische SMS haben 70 Zeichen pro Teil; die Texte sind kurz gehalten.
@@ -110,8 +105,8 @@ für die Beispiel-Leistungen neuer Studios).
 
 - Passwörter mit scrypt gehasht, Login-Sperre nach 10 Fehlversuchen (10 Min.), Sitzungscookie
   signiert, alle Formulare mit CSRF-Schutz.
-- Viber- und Meta-Tokens verschlüsselt in der Datenbank, im Admin nie im Klartext angezeigt.
-- Webhooks prüfen die Signatur von Viber bzw. Meta.
+- Meta- und Google-Tokens verschlüsselt in der Datenbank, im Admin nie im Klartext angezeigt.
+- Der Meta-Webhook prüft die Signatur jeder Nachricht.
 
 ## Datenschutz (DSGVO)
 Gespeichert werden Name, Telefon, E-Mail und Chatverlauf der Kundinnen. Du bist Auftragsverarbeiter
@@ -121,7 +116,7 @@ Abmeldemöglichkeit für Folgetermin-Nachrichten. Bitte juristisch prüfen lasse
 ## Projektstruktur
 
 ```
-app/main.py           Webserver, Webhooks (/webhook/viber/<studio>, /webhook/meta)
+app/main.py           Webserver, Landingpage (/), Webhook (/webhook/meta)
 app/admin.py          Admin-Bereich (Login, Seiten, Super-Admin)
 app/templates/        HTML-Seiten des Admin-Bereichs (Bulgarisch)
 app/tenants.py        baut pro Studio Agent, Kalender und Versand; tägliche Folgetermine
@@ -129,7 +124,7 @@ app/agent.py          KI-Agent mit bulgarischem System-Prompt und Werkzeugen
 app/booking.py        Buchung, Bestätigungen, Folgetermine
 app/slots.py          freie Termine berechnen, bulgarische Datumsformate
 app/calendar_service.py  Eingebauter Kalender (SQLite), Google Calendar, Test-Kalender
-app/messaging.py      Viber, Meta, SMS (Twilio), E-Mail
+app/messaging.py      Meta, SMS (Twilio), E-Mail
 app/db.py             Datenbank (Studios, Benutzer, Kundinnen, Chats, Übergaben …)
 app/demo.py           Demo-Server mit Beispieldaten
 app/cli.py            Hilfsbefehle

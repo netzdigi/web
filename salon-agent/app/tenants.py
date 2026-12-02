@@ -46,7 +46,7 @@ class Registry:
         self.ical = ICalFetcher()  # eingebundene Kalender-Links (iPhone/iCloud …)
         self.oauth = None  # wird von create_app gesetzt (Gmail-Versand über das Google-Konto des Salons)
         self._lock = threading.Lock()
-        # Pro Kundin nur eine KI-Antwort gleichzeitig (Viber/Meta schicken manchmal schnell hintereinander)
+        # Pro Kundin nur eine KI-Antwort gleichzeitig (Facebook/Instagram schicken manchmal schnell hintereinander)
         self._customer_locks: dict[tuple[int, int], threading.Lock] = {}
 
     def _default_calendar(self, salon: dict) -> Calendar:
