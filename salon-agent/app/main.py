@@ -189,6 +189,14 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
         return Response(body, media_type="text/calendar; charset=utf-8",
                         headers={"Content-Disposition": 'inline; filename="salon.ics"', "Cache-Control": "no-store"})
 
+    @app.get("/logo/{salon_id}.png")
+    def salon_logo(salon_id: int):
+        png = db.get_logo(salon_id)
+        if not png:
+            return Response(status_code=404)
+        return Response(png, media_type="image/png",
+                        headers={"Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff"})
+
     @app.get("/health")
     def health():
         return {"ok": True}

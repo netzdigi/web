@@ -127,6 +127,11 @@ CREATE TABLE IF NOT EXISTS events (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_events_salon ON events (salon_id, cal, start);
+CREATE TABLE IF NOT EXISTS salon_logos (
+    salon_id INTEGER PRIMARY KEY REFERENCES salons(id),
+    png BLOB NOT NULL,
+    updated_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS leads (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
@@ -450,6 +455,19 @@ class Database:
                ORDER BY c.id DESC LIMIT 200""",
             (salon_id, like, like, like),
         )
+
+    # --- Logo ----------------------------------------------------------------
+    def set_logo(self, salon_id: int, png: bytes) -> None:
+        self.execute("INSERT INTO salon_logos (salon_id, png, updated_at) VALUES (?, ?, ?) "
+                     "ON CONFLICT(salon_id) DO UPDATE SET png = excluded.png, updated_at = excluded.updated_at",
+                     (salon_id, png, iso(utcnow())))
+
+    def get_logo(self, salon_id: int) -> bytes | None:
+        row = self.one("SELECT png FROM salon_logos WHERE salon_id = ?", (salon_id,))
+        return row["png"] if row else None
+
+    def delete_logo(self, salon_id: int) -> None:
+        self.execute("DELETE FROM salon_logos WHERE salon_id = ?", (salon_id,))
 
     # --- Anfragen von der Website ------------------------------------------
     def add_lead(self, name: str, salon: str, phone: str) -> int:

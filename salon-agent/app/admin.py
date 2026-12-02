@@ -818,6 +818,41 @@ async def settings_save(request: Request):
     return _redirect("/admin/settings")
 
 
+@router.post("/settings/logo")
+async def logo_upload(request: Request):
+    from .logo import LogoError, logo_version, process_logo
+
+    form = await form_checked(request)
+    _, sid = ctx(request)
+    up = form.get("logo")
+    data = await up.read(6 * 1024 * 1024) if hasattr(up, "read") else b""
+    try:
+        png = process_logo(data)
+    except LogoError as exc:
+        flash(request, str(exc), "error")
+        return _redirect("/admin/settings#logo")
+    db = _db(request)
+    db.set_logo(sid, png)
+    s = dict(db.get_salon(sid)["settings"])
+    s["logo_version"] = logo_version(png)
+    db.update_salon_settings(sid, s)
+    flash(request, "Логото е запазено. Ще се вижда в имейлите до клиентките и в панела.")
+    return _redirect("/admin/settings#logo")
+
+
+@router.post("/settings/logo/delete")
+async def logo_delete(request: Request):
+    await form_checked(request)
+    _, sid = ctx(request)
+    db = _db(request)
+    db.delete_logo(sid)
+    s = dict(db.get_salon(sid)["settings"])
+    s.pop("logo_version", None)
+    db.update_salon_settings(sid, s)
+    flash(request, "Логото е премахнато.")
+    return _redirect("/admin/settings#logo")
+
+
 # --- Öffnungszeiten, Pausen, Schließtage ---------------------------------------
 
 def parse_hours_form(form) -> tuple[dict, list[str]]:

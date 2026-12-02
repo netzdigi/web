@@ -74,7 +74,7 @@ def _btn(label: str, href: str, primary: bool = False) -> str:
 def customer_mail_html(salon_name: str, *, status: str, status_tone: str, title: str, intro: str,
                        when: datetime | None = None, end: datetime | None = None, service: str = "",
                        rows: list[tuple[str, str]] | None = None, buttons: list[str] | None = None,
-                       note: str = "", address: str = "", phone: str = "", preheader: str = "") -> str:
+                       note: str = "", address: str = "", phone: str = "", preheader: str = "", logo_url: str = "") -> str:
     """Gemeinsames, modernes Layout für alle E-Mails an Kundinnen (Tabellen + Inline-Styles für Mail-Programme)."""
     e = _E
     tone = {"ok": ("#eaf7c6", "#3d5200"), "info": ("#f2ead6", "#6a4b00"), "off": ("#f6e1dc", "#8a2b17")}[status_tone]
@@ -119,7 +119,7 @@ def customer_mail_html(salon_name: str, *, status: str, status_tone: str, title:
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f1ea"><tr><td align="center" style="padding:28px 12px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:540px">
 <tr><td style="padding:0 4px 14px"><table role="presentation" cellpadding="0" cellspacing="0"><tr>
-<td width="36" height="36" align="center" valign="middle" style="background:#c9a95c;background-image:linear-gradient(140deg,#f3e3a8,#c9a95c);border-radius:10px;color:#1b1a14;font-weight:700;font-size:16px">{e(initial)}</td>
+{(f'<td width="44" height="44" valign="middle"><img src="{e(logo_url)}" width="44" height="44" alt="{e(salon_name)}" style="display:block;width:44px;height:44px;border-radius:12px;background:#ffffff;object-fit:contain;border:1px solid #e7e4da"></td>') if logo_url else f'<td width="36" height="36" align="center" valign="middle" style="background:#c9a95c;background-image:linear-gradient(140deg,#f3e3a8,#c9a95c);border-radius:10px;color:#1b1a14;font-weight:700;font-size:16px">{e(initial)}</td>'}
 <td style="padding-left:10px;font-size:15px;font-weight:700;color:#15150f">{e(salon_name)}</td></tr></table></td></tr>
 <tr><td style="background:#ffffff;border-radius:22px;border:1px solid #e7e4da;overflow:hidden">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
@@ -140,7 +140,7 @@ def _salon_bits(salon: dict) -> tuple[str, str, str]:
 
 
 def confirmation_mail(salon: dict, customer: dict, service: dict, start: datetime, end: datetime,
-                      booking_id: int | None, cancel_url: str = "", staff: str = "") -> Mail:
+                      booking_id: int | None, cancel_url: str = "", staff: str = "", logo_url: str = "") -> Mail:
     name, address, phone = _salon_bits(salon)
     first = (customer.get("name") or "").split(" ")[0]
     day = f"{WEEKDAYS_BG[start.weekday()]}, {start.day} {MONTHS_BG[start.month - 1]} {start.year}"
@@ -176,7 +176,7 @@ def confirmation_mail(salon: dict, customer: dict, service: dict, start: datetim
         intro=f"{greeting} Очакваме ви.", when=start, end=end, service=service["name"],
         rows=[("Цена", price), ("При", staff), ("Адрес", address), ("Телефон", phone)],
         buttons=buttons, note=note, address=address, phone=phone,
-        preheader=f"{service['name']} · {day}, {start:%H:%M}")
+        preheader=f"{service['name']} · {day}, {start:%H:%M}", logo_url=logo_url)
     ics = make_ics(f"booking-{booking_id or int(start.timestamp())}-{salon['id']}@salon-asistent",
                    start, end, f"{service['name']} – {name}", address,
                    f"{service['name']}{', ' + price if price else ''}. Телефон: {phone}")
@@ -185,7 +185,7 @@ def confirmation_mail(salon: dict, customer: dict, service: dict, start: datetim
 
 
 def moved_mail(salon: dict, customer: dict, service_name: str, start: datetime, end: datetime,
-               cancel_url: str = "") -> Mail:
+               cancel_url: str = "", logo_url: str = "") -> Mail:
     name, address, phone = _salon_bits(salon)
     first = (customer.get("name") or "").split(" ")[0]
     when = f"{WEEKDAYS_BG[start.weekday()]}, {start.day} {MONTHS_BG[start.month - 1]}, {start:%H:%M}"
@@ -199,7 +199,7 @@ def moved_mail(salon: dict, customer: dict, service_name: str, start: datetime, 
         intro=f"Здравейте{', ' + first if first else ''}! Ето новото време на вашия час.", when=start, end=end,
         service=service_name, rows=[("Адрес", address), ("Телефон", phone)], buttons=buttons,
         note="Ако новият час не ви е удобен, отговорете на този имейл и ще намерим друг.",
-        address=address, phone=phone, preheader=f"Нов час: {when}")
+        address=address, phone=phone, preheader=f"Нов час: {when}", logo_url=logo_url)
     ics = make_ics(f"moved-{int(start.timestamp())}-{salon['id']}@salon-asistent", start, end,
                    f"{service_name} – {name}", address, f"{service_name}. Телефон: {phone}")
     return Mail(f"Нов час: {service_name}, {start.day} {MONTHS_BG[start.month - 1]} в {start:%H:%M} – {name}",
@@ -207,7 +207,7 @@ def moved_mail(salon: dict, customer: dict, service_name: str, start: datetime, 
 
 
 def cancelled_mail(salon: dict, customer: dict, service_name: str, start: datetime, by: str = "customer",
-                   reason: str = "") -> Mail:
+                   reason: str = "", logo_url: str = "") -> Mail:
     name, address, phone = _salon_bits(salon)
     first = (customer.get("name") or "").split(" ")[0]
     when = f"{WEEKDAYS_BG[start.weekday()]}, {start.day} {MONTHS_BG[start.month - 1]}, {start:%H:%M}"
@@ -225,7 +225,7 @@ def cancelled_mail(salon: dict, customer: dict, service_name: str, start: dateti
         name, status="✕ Отказан час", status_tone="off", title=title,
         intro=(f"Здравейте{', ' + first if first else ''}! " + intro), when=start, service=service_name,
         rows=[("Причина", reason if by == "salon" else ""), ("Телефон", phone)], buttons=buttons, note=note,
-        address=address, phone=phone, preheader=f"Отказан час: {service_name}, {when}")
+        address=address, phone=phone, preheader=f"Отказан час: {service_name}, {when}", logo_url=logo_url)
     return Mail(f"Отказан час – {service_name}, {start.day} {MONTHS_BG[start.month - 1]} в {start:%H:%M}", text, body, "")
 
 

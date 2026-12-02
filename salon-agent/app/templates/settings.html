@@ -2,6 +2,32 @@
 {% block content %}
 {% set s = salon.settings %}
 <h1>Настройки</h1>
+<div class="card" id="logo">
+  <h2>Лого на салона</h2>
+  <div class="logo-row">
+    <div class="logo-box">{% if s.logo_version %}<img src="/logo/{{ salon.id }}.png?v={{ s.logo_version }}" alt="Лого на {{ salon.name }}">{% else %}<span>{{ (salon.name or 'С')[:1] }}</span>{% endif %}</div>
+    <div class="logo-side">
+      <p class="hint" style="margin:0 0 10px">Показва се в имейлите до клиентките, на страницата за отказ и в панела. PNG, JPG или WebP, до 5 MB – най-добре квадратно, на прозрачен или бял фон.</p>
+      <form method="post" action="/admin/settings/logo" enctype="multipart/form-data" class="logo-form">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label class="sr" for="logo-file">Файл с логото</label>
+        <input id="logo-file" type="file" name="logo" accept="image/png,image/jpeg,image/webp" required>
+        <button>{{ 'Смени логото' if s.logo_version else 'Качи логото' }}</button>
+      </form>
+      {% if s.logo_version %}<form method="post" action="/admin/settings/logo/delete" style="margin-top:8px"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Премахни логото</button></form>{% endif %}
+    </div>
+  </div>
+</div>
+<style>
+.logo-row{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+.logo-box{width:96px;height:96px;border-radius:22px;background:#fff;display:grid;place-items:center;overflow:hidden;border:1px solid var(--line);flex:none}
+.logo-box img{width:100%;height:100%;object-fit:contain;padding:8px}
+.logo-box span{width:100%;height:100%;display:grid;place-items:center;background:linear-gradient(140deg,#f3e3a8,#c9a95c);color:#1b1a14;font-size:38px;font-weight:700}
+.logo-side{flex:1;min-width:240px}
+.logo-form{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.logo-form input[type=file]{flex:1;min-width:200px;padding:9px;border:1px dashed var(--line);border-radius:11px;background:var(--field);color:var(--muted)}
+.logo-form input[type=file]::file-selector-button{border:0;border-radius:8px;padding:8px 12px;margin-right:10px;background:rgba(255,255,255,.1);color:var(--ink);font:inherit;cursor:pointer}
+</style>
 <form method="post" action="/admin/settings">
 <input type="hidden" name="csrf" value="{{ csrf }}">
 <div class="card">

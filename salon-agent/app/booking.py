@@ -304,7 +304,8 @@ class BookingService:
             sent["sms"] = self._deliver(customer, "sms", "confirmation", customer["phone"], short)
         if conf.get("email", True) and customer.get("email"):
             mail = confirmation_mail(self.salon, customer, service, start, end, booking_id,
-                                     cancel_url=self.cancel_link(booking_id) if booking_id else "", staff=staff)
+                                     cancel_url=self.cancel_link(booking_id) if booking_id else "", staff=staff,
+                                     logo_url=self.logo_url)
             sent["email"] = self._deliver(customer, "email", "confirmation", customer["email"], mail.text,
                                           subject=mail.subject, html=mail.html, ics=mail.ics)
         return sent
@@ -489,12 +490,19 @@ class BookingService:
                 if customer.get("phone"):
                     self._deliver(customer, "sms", "moved", customer["phone"], f"Часът ви е преместен: {b['service']}, {when}. {name}")
                 if customer.get("email"):
-                    mail = moved_mail(self.salon, customer, b["service"], new_start, new_end, self.cancel_link(b["id"]))
+                    mail = moved_mail(self.salon, customer, b["service"], new_start, new_end, self.cancel_link(b["id"]),
+                                      logo_url=self.logo_url)
                     self._deliver(customer, "email", "moved", customer["email"], mail.text, subject=mail.subject,
                                   html=mail.html, ics=mail.ics)
         return BookingResult(True, "Преместен", b["id"] if b else None, new_start, member)
 
     # --- Absagen -------------------------------------------------------------
+    @property
+    def logo_url(self) -> str:
+        from .logo import logo_url
+
+        return logo_url(self.base_url, self.salon)
+
     def cancel_link(self, booking_id: int) -> str:
         """Persönlicher Absage-Link für die Bestätigungs-E-Mail (ohne Login, signiert)."""
         if not (self.base_url and self.link_secret and booking_id):
@@ -540,7 +548,8 @@ class BookingService:
             if customer.get("phone"):
                 self._deliver(customer, "sms", "cancellation", customer["phone"], f"Отказан час: {b['service']}, {when}. {name}")
             if customer.get("email"):
-                mail = cancelled_mail(self.salon, customer, b["service"], start, by="salon", reason=reason)
+                mail = cancelled_mail(self.salon, customer, b["service"], start, by="salon", reason=reason,
+                                      logo_url=self.logo_url)
                 self._deliver(customer, "email", "cancellation", customer["email"], mail.text, subject=mail.subject,
                               html=mail.html)
         who = (customer or {}).get("name") or "Клиентка"
@@ -560,7 +569,7 @@ class BookingService:
         if customer.get("phone"):
             self._deliver(customer, "sms", "cancellation", customer["phone"], f"Отказан час: {service_name}, {when}. {name}")
         if customer.get("email"):
-            mail = cancelled_mail(self.salon, customer, service_name, start, by="customer")
+            mail = cancelled_mail(self.salon, customer, service_name, start, by="customer", logo_url=self.logo_url)
             self._deliver(customer, "email", "cancellation", customer["email"], mail.text, subject=mail.subject,
                           html=mail.html)
 
