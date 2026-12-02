@@ -4,7 +4,7 @@
 <div class="card scroll">
   {% if salons %}
   <table>
-    <thead><tr><th>Салон</th><th>Адрес</th><th>Вход</th><th>Статус</th><th></th></tr></thead>
+    <thead><tr><th>Салон</th><th>Кратко име</th><th>Вход</th><th>Статус</th><th></th></tr></thead>
     <tbody>
     {% for s in salons %}
       <tr>
@@ -27,9 +27,13 @@
   <form method="post" action="/admin/salons">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <div class="row">
-      <div><label for="name">Име</label><input id="name" type="text" name="name" required></div>
-      <div><label for="slug">Адрес (латиница)</label><input id="slug" type="text" name="slug" pattern="[a-z0-9][a-z0-9\-]{1,40}" required></div>
+      <div><label for="name">Име на салона</label><input id="name" type="text" name="name" required placeholder="напр. Студио Белла"></div>
+      <div><label for="slug">Кратко име за линкове <span class="opt">(попълва се само)</span></label><input id="slug" type="text" name="slug" pattern="[a-z0-9][a-z0-9\-]{1,40}" placeholder="studio-bella"></div>
     </div>
+    <label for="addr">Адрес на салона</label>
+    <input id="addr" type="text" name="address" data-address autocomplete="off" placeholder="Започнете да пишете – улица, номер, град">
+    <label for="sphone">Телефон на салона</label>
+    <input id="sphone" type="tel" name="phone" placeholder="по желание">
     <div class="row">
       <div><label for="email">Имейл на собственика</label><input id="email" type="email" name="email" required></div>
       <div><label for="password">Начална парола (мин. 10)</label><input id="password" type="text" name="password" minlength="10"></div>
@@ -38,6 +42,17 @@
     <p><button>Създай</button></p>
   </form>
 </div>
+<script>
+{
+  // Kurzname automatisch aus dem Namen (bis man ihn selbst ändert)
+  const map = {а:"a",б:"b",в:"v",г:"g",д:"d",е:"e",ж:"zh",з:"z",и:"i",й:"y",к:"k",л:"l",м:"m",н:"n",о:"o",п:"p",р:"r",с:"s",т:"t",у:"u",ф:"f",х:"h",ц:"ts",ч:"ch",ш:"sh",щ:"sht",ъ:"a",ь:"y",ю:"yu",я:"ya"};
+  const n = document.getElementById("name"), sl = document.getElementById("slug");
+  let touched = false;
+  sl.addEventListener("input", () => touched = !!sl.value);
+  n.addEventListener("input", () => { if (touched) return;
+    sl.value = [...n.value.toLowerCase()].map(c => map[c] ?? c).join("").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40); });
+}
+</script>
 <div class="card">
   <h2>Заявки за демонстрация от сайта</h2>
   {% if leads %}

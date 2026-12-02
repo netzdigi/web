@@ -1447,6 +1447,16 @@ async def profile_save(request: Request):
 # --- Super-Admin ------------------------------------------------------------
 
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{1,40}$")
+_BG_LATIN = dict(zip("абвгдежзийклмнопрстуфхцчшщъьюяѝ",
+                     ["a", "b", "v", "g", "d", "e", "zh", "z", "i", "y", "k", "l", "m", "n", "o", "p", "r", "s", "t",
+                      "u", "f", "h", "ts", "ch", "sh", "sht", "a", "y", "yu", "ya", "i"]))
+
+
+def slugify(name: str) -> str:
+    """„Студио Белла“ -> „studio-bella“ (offizielle bulgarische Umschrift)."""
+    text = "".join(_BG_LATIN.get(ch, ch) for ch in name.lower())
+    text = re.sub(r"[^a-z0-9]+", "-", text).strip("-")
+    return text[:40].strip("-") or "salon"
 
 
 @router.get("/salons", response_class=HTMLResponse)
@@ -1465,21 +1475,29 @@ async def salons_create(request: Request):
     form = await form_checked(request)
     require_superadmin(request)
     db = _db(request)
-    name = str(form.get("name", "")).strip()
+    name = str(form.get("name", "")).strip()[:80]
     slug = str(form.get("slug", "")).strip().lower()
     email = str(form.get("email", "")).strip().lower()
     password = str(form.get("password", ""))
     existing = db.get_user_by_email(email) if "@" in email else None
+    auto = not slug
+    if auto and name:
+        base = slugify(name)
+        slug, n = base, 2
+        while db.get_salon_by_slug(slug):
+            slug, n = f"{base[:37]}-{n}", n + 1
     if not name or not SLUG.match(slug) or "@" not in email or (not existing and len(password) < 10):
-        flash(request, "Попълнете име, адрес (малки латински букви, цифри, тире), имейл и парола (мин. 10 знака).", "error")
+        flash(request, "Попълнете име, имейл и парола (мин. 10 знака). Краткото име е само с малки латински букви, цифри и тире.", "error")
         return _redirect("/admin/salons")
     if db.get_salon_by_slug(slug):
-        flash(request, "Този адрес вече съществува.", "error")
+        flash(request, "Това кратко име вече се използва от друг салон.", "error")
         return _redirect("/admin/salons")
     from .cli import default_salon_settings
 
     settings = default_salon_settings()
     settings["name"] = name
+    settings["address"] = str(form.get("address", "")).strip()[:200]
+    settings["phone"] = str(form.get("phone", "")).strip()[:40]
     sid = db.create_salon(slug, name, settings)
     if existing:
         db.add_membership(existing["id"], sid)

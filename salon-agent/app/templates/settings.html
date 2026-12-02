@@ -34,7 +34,7 @@
   <h2>Салон</h2>
   <label for="name">Име на салона</label><input id="name" type="text" name="name" value="{{ salon.name }}">
   <div class="row">
-    <div><label for="address">Адрес</label><input id="address" type="text" name="address" value="{{ s.address or '' }}"></div>
+    <div><label for="address">Адрес</label><input id="address" type="text" name="address" value="{{ s.address or '' }}" data-address autocomplete="off" placeholder="Започнете да пишете – улица, номер, град"></div>
     <div><label for="phone">Телефон</label><input id="phone" type="text" name="phone" value="{{ s.phone or '' }}"></div>
   </div>
   <label for="info">Информация за асистентката</label>
