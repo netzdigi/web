@@ -39,3 +39,13 @@ def test_customers_are_isolated_per_salon(db):
     assert db.get_customer(ca["id"], b) is None
     db.update_customer(ca["id"], b, name="Hack")
     assert db.get_customer(ca["id"], a)["name"] == "Ана"
+
+
+def test_base_url_falls_back_to_render_address(monkeypatch):
+    from app.config import Settings
+
+    monkeypatch.delenv("BASE_URL", raising=False)
+    monkeypatch.setenv("RENDER_EXTERNAL_URL", "https://salon-asistent.onrender.com/")
+    assert Settings.from_env(read_dotenv=False).base_url == "https://salon-asistent.onrender.com"
+    monkeypatch.setenv("BASE_URL", "https://app.salonasistent.bg")
+    assert Settings.from_env(read_dotenv=False).base_url == "https://app.salonasistent.bg"

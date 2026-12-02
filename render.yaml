@@ -1,0 +1,57 @@
+# Render Blueprint für den Salon-Асистент-Server (Ordner salon-agent).
+# Render → New → Blueprint → dieses Repo wählen. Felder mit "sync: false" fragt Render beim Anlegen ab.
+services:
+  - type: web
+    name: salon-asistent
+    runtime: docker
+    rootDir: salon-agent
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    branch: claude/inspiring-ride-eocjcn
+    region: frankfurt
+    plan: starter            # nötig für den dauerhaften Speicher (Termine, Kundinnen)
+    healthCheckPath: /health
+    autoDeploy: true
+    disk:
+      name: data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: APP_SECRET_KEY    # wird automatisch erzeugt – später nie ändern
+        generateValue: true
+      - key: META_VERIFY_TOKEN # wird automatisch erzeugt
+        generateValue: true
+      - key: DATABASE_PATH
+        value: /data/salon.db
+      - key: SECURE_COOKIES
+        value: "true"
+      - key: DEMO_MODE
+        value: "false"
+      - key: TZ
+        value: Europe/Sofia
+      - key: ANTHROPIC_MODEL
+        value: claude-sonnet-5-5
+      - key: META_GRAPH_VERSION
+        value: v21.0
+      - key: ADMIN_EMAIL       # dein Login als Hersteller
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: ANTHROPIC_API_KEY # damit die Assistentin antwortet
+        sync: false
+      - key: META_APP_ID       # später aus der Meta-App
+        sync: false
+      - key: META_APP_SECRET
+        sync: false
+      - key: SMTP_HOST         # E-Mail-Versand (optional, später)
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM
+        sync: false
+      - key: TWILIO_ACCOUNT_SID # SMS (optional, später)
+        sync: false
+      - key: TWILIO_AUTH_TOKEN
+        sync: false

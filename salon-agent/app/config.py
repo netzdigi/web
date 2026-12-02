@@ -59,7 +59,7 @@ class Settings:
         e = os.environ.get
         return cls(
             app_secret_key=e("APP_SECRET_KEY", ""),
-            base_url=e("BASE_URL", "http://localhost:8000").rstrip("/"),
+            base_url=(e("BASE_URL") or e("RENDER_EXTERNAL_URL") or "http://localhost:8000").rstrip("/"),
             secure_cookies=_bool(e("SECURE_COOKIES"), False),
             admin_email=e("ADMIN_EMAIL", ""),
             admin_password=e("ADMIN_PASSWORD", ""),
