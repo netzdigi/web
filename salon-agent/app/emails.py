@@ -230,25 +230,20 @@ def cancelled_mail(salon: dict, customer: dict, service_name: str, start: dateti
 
 
 def salon_notification_mail(salon_name: str, headline: str, rows: list[tuple[str, str]], link: str,
-                            button: str) -> tuple[str, str]:
-    """Benachrichtigung an das Studio: (Text, HTML)."""
-    e = html.escape
+                            button: str, *, kind: str = "", when: datetime | None = None, end: datetime | None = None,
+                            service: str = "", intro: str = "", logo_url: str = "") -> tuple[str, str]:
+    """Benachrichtigung an das Studio: (Text, HTML) – gleiches Layout wie die E-Mails an Kundinnen."""
     rows = [(k, v) for k, v in rows if v]
     text = "\n".join([headline, "", *[f"{k}: {v}" for k, v in rows], "", f"{button}: {link}" if link else ""]).strip()
-    table = "".join(
-        f'<tr><td style="padding:8px 0;color:#6b6b6b;font-size:14px;width:110px;vertical-align:top">{e(k)}</td>'
-        f'<td style="padding:8px 0;font-size:15px;font-weight:600;color:#0a0a0a">{e(v)}</td></tr>' for k, v in rows)
-    btn = (f'<tr><td style="padding:8px 28px 28px"><a href="{e(link)}" style="display:inline-block;background:#0a0a0a;'
-           f'color:#ffffff;text-decoration:none;font-weight:600;padding:12px 18px;border-radius:12px">{e(button)}</a></td></tr>'
-           if link else "")
-    body = f"""<!doctype html><html lang="bg"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"></head>
-<body style="margin:0;background:#f2f2f2;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Arial,sans-serif">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="padding:24px 12px"><tr><td align="center">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border-radius:20px;overflow:hidden">
-<tr><td style="background:#0a0a0a;color:#ffffff;padding:22px 28px"><div style="font-size:13px;opacity:.7">Салон Асистент · {e(salon_name)}</div>
-<div style="font-size:22px;font-weight:700;letter-spacing:-.02em;margin-top:4px">{e(headline)}</div></td></tr>
-<tr><td style="padding:14px 28px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">{table}</table></td></tr>
-{btn}</table></td></tr></table></body></html>"""
+    status, tone = {"booking": ("● Нов час", "ok"), "cancel": ("✕ Отказан час", "off"),
+                    "handoff": ("● Чака ваш отговор", "info")}.get(kind, ("● Известие", "info"))
+    html_rows = [(k, v) for k, v in rows if not (when and k in ("Услуга", "Кога"))]  # stehen im Kalenderblatt
+    body = customer_mail_html(
+        salon_name, status=status, status_tone=tone, title=headline.split(" · ")[0] if when else headline,
+        intro=intro or "Известие от Салон Асистент",
+        when=when, end=end, service=service, rows=html_rows, buttons=[_btn(button, link, True)] if link else [],
+        note="Получавате този имейл, защото сте собственик или служител на салона. Известията се настройват в "
+             "Интеграции → Известия към салона.", preheader=headline, logo_url=logo_url)
     return text, body
 
 

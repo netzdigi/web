@@ -180,3 +180,15 @@ def test_manual_booking_with_email_sends_confirmation(db, client, sender, intern
                                                  "name": "Бо", "email": "kein-mail"})
     assert "Невалиден имейл" in r.text
     assert 'name="email"' in client.get("/admin/calendar").text
+
+
+def test_manual_booking_notifies_the_salon(db, client, sender, internal):
+    back = {"csrf": token(client), "back_start": "2026-12-07", "back_staff": "all"}
+    sender.sent.clear()
+    client.post("/admin/calendar/new", data={**back, "service": "Педикюр", "date": "2026-12-09", "time": "11:00",
+                                             "name": "Нели", "phone": "0888 555 444"})
+    n = db.notifications(internal)[0]
+    assert n["kind"] == "booking" and n["title"].startswith("Нов час: Нели") and "от салона" in n["body"]
+    assert n["link"] == "/admin/calendar?start=2026-12-07"
+    owner = [m for m in sender.sent if m["channel"] == "email" and m["to"] == "owner@salon.test"]
+    assert len(owner) == 1 and "Записахте нов час в календара" in owner[0]["html"] and ">ДЕК<" in owner[0]["html"]

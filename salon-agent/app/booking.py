@@ -341,7 +341,8 @@ class BookingService:
         return True
 
     def notify_salon(self, kind: str, title: str, rows: list[tuple[str, str]], link: str = "",
-                     sms: str = "") -> None:
+                     sms: str = "", *, when: datetime | None = None, end: datetime | None = None,
+                     service: str = "", intro: str = "") -> None:
         """Benachrichtigt das Studio.
 
         - im Admin: immer
@@ -356,7 +357,9 @@ class BookingService:
         url = f"{self.base_url}{link}" if link and self.base_url else ""
         button = "Отвори разговора" if kind == "handoff" else "Виж в админ панела"
         if always_email or (wanted and ch.get("notify_email_on", True)):
-            text, html = salon_notification_mail(self.settings.get("name") or self.salon["name"], title, rows, url, button)
+            text, html = salon_notification_mail(self.settings.get("name") or self.salon["name"], title, rows, url, button,
+                                                 kind=kind, when=when, end=end, service=service, intro=intro,
+                                                 logo_url=self.logo_url)
             for to in self.owner_emails():
                 self._deliver(None, "email", "notification", to, text, subject=title, html=html)
         if wanted and ch.get("notify_phone") and ch.get("notify_sms", False) and sms:
@@ -368,19 +371,25 @@ class BookingService:
             return [self.channels["notify_email"]]
         return [u["email"] for u in self.db.users_for_salon(self.salon_id) if u.get("active", 1)]
 
-    def _notify_salon_new_booking(self, customer: dict, service: dict, start: datetime, end: datetime,
-                                  member: dict | None = None) -> None:
+    def _notify_salon_new_booking(self, customer: dict | None, service: dict, start: datetime, end: datetime,
+                                  member: dict | None = None, by_salon: bool = False, name: str = "") -> None:
         start, end = start.astimezone(self.tz), end.astimezone(self.tz)
-        who = customer.get("name") or "Клиентка"
+        customer = customer or {}
+        who = customer.get("name") or name or "Клиентка"
         when = format_dt_bg(start, self.tz)
-        channel = {"facebook": "Facebook", "instagram": "Instagram"}.get(customer["channel"],
-                                                                                         customer["channel"])
+        channel = ("въведен в панела" if by_salon else
+                   {"facebook": "Facebook", "instagram": "Instagram"}.get(customer.get("channel", ""), customer.get("channel", "")))
+        monday = (start.date() - timedelta(days=start.weekday())).isoformat()
         self.notify_salon(
             "booking", f"Нов час: {who} · {when}",
-            [("Услуга", service["name"]), ("Кога", f"{when} – {end:%H:%M}"), ("При", member["name"] if member else ""),
-             ("Клиентка", who), ("Телефон", customer.get("phone", "")), ("Канал", channel)],
-            link=f"/admin/chats/{customer['id']}",
+            [("Услуга", service["name"]), ("Кога", f"{when} – {end:%H:%M}"),
+             ("При", member["name"] if member else ""), ("Клиентка", who), ("Телефон", customer.get("phone", "")),
+             ("Записан", "от асистентката" if not by_salon else "от салона"),
+             ("Канал", channel if not by_salon else "")],
+            link=f"/admin/calendar?start={monday}" if by_salon or not customer.get("id") else f"/admin/chats/{customer['id']}",
             sms=f"Нов час: {who}, {service['name']}, {when}. Салон Асистент",
+            when=start, end=end, service=service["name"],
+            intro=("Записахте нов час в календара." if by_salon else "Асистентката записа нов час."),
         )
 
     def ical_link(self, staff_id: str = "all") -> str:
@@ -434,6 +443,8 @@ class BookingService:
                 customer_id = c["id"]
             booking_id = self.db.add_booking(self.salon_id, customer_id, service["name"], start, end, event_id,
                                              "manual", staff=chosen["name"] if chosen else "")
+        self._notify_salon_new_booking(self.db.get_customer(customer_id, self.salon_id) if customer_id else None,
+                                       service, start, end, chosen or None, by_salon=True, name=name)
         sent: dict[str, bool] = {}
         if confirm and customer_id:
             # Bestätigung wie bei Buchungen der Assistentin (E-Mail mit Kalenderdatei und Absage-Link, SMS)

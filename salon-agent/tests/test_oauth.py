@@ -190,8 +190,9 @@ def test_confirmation_goes_out_via_salon_gmail_with_fallback(db, settings, sende
     b = reg.get(salon_id).booking
     r = b.salon_create(b.find_service("Педикюр"), local(2026, 12, 9, 16, 45), None, "Ива", email="iva@abv.bg")
     assert r.ok and r.sent["email"] is True
-    assert len(sent) == 1 and not [m for m in sender.sent if m["channel"] == "email"]
-    m = sent[0]
+    to_customer = [m for m in sent if m["To"] == "iva@abv.bg"]
+    assert len(to_customer) == 1 and not [m for m in sender.sent if m["channel"] == "email"]
+    m = to_customer[0]
     assert m["To"] == "iva@abv.bg" and "studio.bella@gmail.com" in m["From"]
     assert any(p.get_filename() == "chas.ics" for p in m.walk())
     # Gmail scheitert (Zugriff entzogen) -> normaler Versand übernimmt
