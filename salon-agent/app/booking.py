@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 
 from .calendar_service import Calendar, busy_intervals
 from .db import Database, parse_iso, utcnow
-from .emails import confirmation_mail, salon_notification_mail
+from .emails import cancelled_mail, confirmation_mail, moved_mail, salon_notification_mail
 from .messaging import Sender, normalize_phone_bg
 from .slots import (WEEKDAY_KEYS, closed_ranges, find_free_slots, format_dt_bg, is_closed, is_slot_free,
                     within_opening_hours)
@@ -266,7 +266,7 @@ class BookingService:
                                              start, end, event_id, source, staff=chosen["name"] if chosen else "")
 
         self._schedule_followup(customer["id"], booking_id, end)
-        self.send_confirmations(customer, service, start, end, booking_id)
+        self.send_confirmations(customer, service, start, end, booking_id, staff=chosen["name"] if chosen else "")
         self._notify_salon_new_booking(customer, service, start, end, chosen)
         return BookingResult(True, "Записано", booking_id, start, chosen)
 
@@ -289,7 +289,7 @@ class BookingService:
         return ", ".join(p for p in parts if p)
 
     def send_confirmations(self, customer: dict, service: dict, start: datetime, end: datetime,
-                           booking_id: int | None = None) -> dict[str, bool]:
+                           booking_id: int | None = None, staff: str = "") -> dict[str, bool]:
         conf = self.settings.get("confirm_channels", {})
         service_name = service["name"]
         start, end = start.astimezone(self.tz), end.astimezone(self.tz)
@@ -304,7 +304,7 @@ class BookingService:
             sent["sms"] = self._deliver(customer, "sms", "confirmation", customer["phone"], short)
         if conf.get("email", True) and customer.get("email"):
             mail = confirmation_mail(self.salon, customer, service, start, end, booking_id,
-                                     cancel_url=self.cancel_link(booking_id) if booking_id else "")
+                                     cancel_url=self.cancel_link(booking_id) if booking_id else "", staff=staff)
             sent["email"] = self._deliver(customer, "email", "confirmation", customer["email"], mail.text,
                                           subject=mail.subject, html=mail.html, ics=mail.ics)
         return sent
@@ -443,7 +443,7 @@ class BookingService:
         if confirm and customer_id:
             # Bestätigung wie bei Buchungen der Assistentin (E-Mail mit Kalenderdatei und Absage-Link, SMS)
             sent = self.send_confirmations(self.db.get_customer(customer_id, self.salon_id), service, start, end,
-                                           booking_id)
+                                           booking_id, staff=chosen["name"] if chosen else "")
         return BookingResult(True, "Записано", booking_id, start, chosen, sent=sent)
 
     def block_time(self, start: datetime, end: datetime, member: dict | None, title: str = "") -> str:
@@ -489,9 +489,9 @@ class BookingService:
                 if customer.get("phone"):
                     self._deliver(customer, "sms", "moved", customer["phone"], f"Часът ви е преместен: {b['service']}, {when}. {name}")
                 if customer.get("email"):
-                    self._deliver(customer, "email", "moved", customer["email"],
-                                  f"Здравейте! Часът ви за {b['service']} е преместен за {when}. Ако не ви е удобно, "
-                                  f"отговорете на този имейл. {name}", subject=f"Нов час: {b['service']}, {when}")
+                    mail = moved_mail(self.salon, customer, b["service"], new_start, new_end, self.cancel_link(b["id"]))
+                    self._deliver(customer, "email", "moved", customer["email"], mail.text, subject=mail.subject,
+                                  html=mail.html, ics=mail.ics)
         return BookingResult(True, "Преместен", b["id"] if b else None, new_start, member)
 
     # --- Absagen -------------------------------------------------------------
@@ -531,7 +531,7 @@ class BookingService:
         customer = self.db.get_customer(b["customer_id"], self.salon_id) if b["customer_id"] else None
         when = format_dt_bg(start, self.tz)
         if customer and by == "customer":
-            self._send_cancel_confirmation(customer, b["service"], when)
+            self._send_cancel_confirmation(customer, b["service"], when, start)
         elif customer and by == "salon":
             name = self.settings.get("name", "")
             phone = self.settings.get("phone", "")
@@ -540,8 +540,9 @@ class BookingService:
             if customer.get("phone"):
                 self._deliver(customer, "sms", "cancellation", customer["phone"], f"Отказан час: {b['service']}, {when}. {name}")
             if customer.get("email"):
-                self._deliver(customer, "email", "cancellation", customer["email"], msg,
-                              subject=f"Отказан час – {b['service']}, {when}")
+                mail = cancelled_mail(self.salon, customer, b["service"], start, by="salon", reason=reason)
+                self._deliver(customer, "email", "cancellation", customer["email"], mail.text, subject=mail.subject,
+                              html=mail.html)
         who = (customer or {}).get("name") or "Клиентка"
         if by == "customer":
             self.notify_salon(
@@ -553,14 +554,15 @@ class BookingService:
             )
         return BookingResult(True, "Отказан", booking_id, start, member)
 
-    def _send_cancel_confirmation(self, customer: dict, service_name: str, when: str) -> None:
+    def _send_cancel_confirmation(self, customer: dict, service_name: str, when: str, start: datetime) -> None:
         name = self.settings.get("name", "")
         text = f"Часът ви за {service_name} на {when} е отказан. Ще се радваме да ви видим отново! {name}".strip()
         if customer.get("phone"):
             self._deliver(customer, "sms", "cancellation", customer["phone"], f"Отказан час: {service_name}, {when}. {name}")
         if customer.get("email"):
-            self._deliver(customer, "email", "cancellation", customer["email"], text,
-                          subject=f"Отказан час – {service_name}, {when}")
+            mail = cancelled_mail(self.salon, customer, service_name, start, by="customer")
+            self._deliver(customer, "email", "cancellation", customer["email"], mail.text, subject=mail.subject,
+                          html=mail.html)
 
     # --- Folgetermine -------------------------------------------------------
     def _offer_channel(self, customer: dict) -> str | None:

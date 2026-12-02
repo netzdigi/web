@@ -16,7 +16,9 @@ def test_booking_sends_designed_confirmation_email_with_calendar_file(db, tenant
     assert mail["subject"] == "Потвърждение: Маникюр с гел лак, 10 декември в 15:00 – Студио Белла"
     assert mail["from_name"] == "Студио Белла" and mail["reply_to"] == "owner@salon.test"
     assert "Здравейте, Мария!" in mail["text"] and "15:00 – 16:30" in mail["text"] and "23 €" in mail["text"]
-    assert "Часът ви е потвърден" in mail["html"] and "четвъртък, 10 декември 2026" in mail["html"]
+    assert "Часът ви е запазен" in mail["html"] and "четвъртък, 10 декември 2026" in mail["html"]
+    assert "calendar.google.com/calendar/render?action=TEMPLATE" in mail["html"] and "20261210T130000Z" in mail["html"]
+    assert ">ДЕК<" in mail["html"] and "Откажи часа" in mail["html"]
     assert "DTSTART:20261210T130000Z" in mail["ics"] and "DTEND:20261210T143000Z" in mail["ics"]
     assert "SUMMARY:Маникюр с гел лак – Студио Белла" in mail["ics"] and "TRIGGER:-PT2H" in mail["ics"]
 
@@ -89,3 +91,22 @@ def test_assistant_asks_for_email_and_rejects_invalid(registry, salon_id, llm, s
     registry.handle_inbound(salon_id, "viber", "u3", "ana@abv.bg")
     assert '"confirmation_email": "ana@abv.bg"' in llm.last_tool_results()[0]["content"]
     assert any(m["to"] == "ana@abv.bg" and "ics" in m for m in sender.to("email"))
+
+
+def test_moved_and_cancelled_mails_are_designed(db, tenant, salon_id, sender):
+    from conftest import local
+
+    c = db.get_or_create_customer(salon_id, "viber", "mv", "Ана Петрова")
+    db.update_customer(c["id"], salon_id, phone="0888 123 456", email="ana@abv.bg")
+    c = db.get_customer(c["id"], salon_id)
+    r = tenant.booking.book(c, tenant.booking.find_service("Педикюр"), local(2026, 12, 10, 15))
+    b = db.get_booking(r.booking_id, salon_id)
+    sender.sent.clear()
+    assert tenant.booking.move(b["event_id"], local(2026, 12, 11, 11)).ok
+    moved = [m for m in sender.sent if m["channel"] == "email" and m["to"] == "ana@abv.bg"][0]
+    assert moved["subject"].startswith("Нов час: Педикюр, 11 декември в 11:00")
+    assert "Часът ви е преместен" in moved["html"] and "11:00" in moved["html"] and moved["ics"]
+    sender.sent.clear()
+    assert tenant.booking.cancel(r.booking_id, by="salon", reason="болна служителка").ok
+    off = [m for m in sender.sent if m["channel"] == "email" and m["to"] == "ana@abv.bg"][0]
+    assert "Часът ви е отказан" in off["html"] and "болна служителка" in off["html"] and "Отказан час" in off["html"]
