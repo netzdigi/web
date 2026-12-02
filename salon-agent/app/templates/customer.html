@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block content %}
+<p><a href="/admin/customers">← Всички клиенти</a></p>
+<div class="chead">
+  <div class="avatar" aria-hidden="true">{{ (c.name or '?')[:1] | upper }}</div>
+  <div style="flex:1;min-width:0">
+    <h1>{{ c.name or 'Без име' }}</h1>
+    <p class="hint">{{ CHANNEL_LABELS.get(c.channel, c.channel) if c.channel != 'phone' else 'записана по телефона' }} · клиентка от {{ c.created_at | bgdt(tz) }}</p>
+  </div>
+</div>
+
+<div class="cact">
+  {% if tel_href(c.phone) %}<a class="btn big" href="{{ tel_href(c.phone) }}">📞 Обади се · {{ c.phone }}</a>{% else %}<span class="btn sec big off">Няма телефон</span>{% endif %}
+  {% if c.email %}<a class="btn sec big" href="mailto:{{ c.email }}">✉ {{ c.email }}</a>{% endif %}
+  {% if messages %}<a class="btn sec big" href="/admin/chats/{{ c.id }}">Разговор ({{ messages }})</a>{% endif %}
+</div>
+
+<div class="stats">
+  <div class="stat"><span>Последно посещение</span>
+    {% if last %}<b>{{ last.start | bgdt(tz) }}</b><em>{{ last.service }}{% if last.staff %} · при {{ last.staff }}{% endif %}</em>
+      <em>{% if days_since == 0 %}днес{% elif days_since == 1 %}вчера{% else %}преди {{ days_since }} дни{% endif %}</em>
+    {% else %}<b>–</b><em>още не е идвала</em>{% endif %}</div>
+  <div class="stat"><span>Следващ час</span>
+    {% if nxt %}<b>{{ nxt.start | bgdt(tz) }}</b><em>{{ nxt.service }}{% if nxt.staff %} · при {{ nxt.staff }}{% endif %}</em>
+    {% else %}<b>–</b><em>няма записан</em>{% endif %}</div>
+  <div class="stat"><span>Посещения</span><b>{{ visits }}</b><em>{% if favorite %}най-често: {{ favorite }}{% endif %}{% if cancelled %} · {{ cancelled }} отказан{{ 'и' if cancelled > 1 }}{% endif %}</em></div>
+</div>
+
+<div class="card scroll">
+  <h2>История</h2>
+  {% if history %}
+  <table>
+    <thead><tr><th>Кога</th><th>Услуга</th><th>При</th><th>Състояние</th></tr></thead>
+    <tbody>
+    {% for b in history %}
+      <tr class="{{ 'muted' if b.status != 'booked' }}">
+        <td>{{ b.start | bgdt(tz) }}</td>
+        <td>{{ b.service }}</td>
+        <td>{{ b.staff or '–' }}</td>
+        <td>{% if b.status != 'booked' %}<span class="tag err">отказан</span>{% if b.cancel_reason %}<small>{{ b.cancel_reason }}</small>{% endif %}
+            {% elif b.past %}<span class="tag ok">посетен</span>{% else %}<span class="tag">предстои</span>{% endif %}
+            {% if b.source == 'ai' %}<small>записан от асистентката</small>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="hint">Още няма часове.</p>{% endif %}
+</div>
+
+<details class="card"><summary><h2 style="display:inline">Редактирай данните</h2></summary>
+  <form method="post" action="/admin/customers/{{ c.id }}"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="c-name">Име</label><input id="c-name" type="text" name="name" value="{{ c.name }}">
+    <div class="row">
+      <div><label for="c-phone">Телефон</label><input id="c-phone" type="tel" name="phone" value="{{ c.phone }}"></div>
+      <div><label for="c-email">Имейл</label><input id="c-email" type="email" name="email" value="{{ c.email }}"></div>
+    </div>
+    <p><button>Запази</button></p>
+  </form>
+</details>
+<style>
+.chead{display:flex;gap:16px;align-items:center;margin-bottom:12px}.chead h1{margin:0}.chead .hint{margin:4px 0 0}
+.avatar{width:56px;height:56px;border-radius:50%;background:#0a0a0a;color:#fff;display:grid;place-items:center;font-size:24px;font-weight:700;flex:none}
+.cact{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px}
+.btn.big{display:inline-flex;align-items:center;gap:6px;min-height:48px;padding:12px 18px;font-size:16px;text-decoration:none}
+.btn.off{opacity:.6;cursor:default}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px;margin-bottom:16px}
+.stats .stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;display:grid;gap:4px}
+.stats .stat span{font-size:13px}.stats .stat b{font-size:18px}.stats .stat em{font-style:normal;color:var(--muted);font-size:14px}
+tr.muted td{color:var(--muted)}td small{display:block;color:var(--muted);font-size:12px}
+</style>
+{% endblock %}

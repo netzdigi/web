@@ -2,7 +2,7 @@
 {% block content %}
 <p><a href="/admin/chats">← Разговори</a></p>
 <h1>{{ customer.name or 'Без име' }} <span class="tag">{{ CHANNEL_LABELS.get(customer.channel, customer.channel) }}</span></h1>
-<p class="hint">{% if customer.phone %}Телефон: {{ customer.phone }} · {% endif %}{% if customer.email %}Имейл: {{ customer.email }}{% endif %}</p>
+<p class="hint">{% if customer.phone %}Телефон: {% if tel_href(customer.phone) %}<a href="{{ tel_href(customer.phone) }}">📞 {{ customer.phone }}</a>{% else %}{{ customer.phone }}{% endif %} · {% endif %}{% if customer.email %}Имейл: {{ customer.email }} · {% endif %}<a href="/admin/customers/{{ customer.id }}">Клиентска карта</a></p>
 
 {% for h in handoffs %}
 <div class="warn">Асистентката предаде разговора: {{ h.reason }}

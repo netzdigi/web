@@ -7,20 +7,32 @@
 </form>
 <div class="card scroll">
   {% if customers %}
-  <table>
-    <thead><tr><th>Име</th><th>Телефон</th><th>Имейл</th><th>Канал</th><th>Часове</th><th>Последен час</th></tr></thead>
+  <table class="clients">
+    <thead><tr><th>Име</th><th>Телефон</th><th>Последно посещение</th><th>Услуга</th><th>Следващ час</th><th>Посещения</th></tr></thead>
     <tbody>
     {% for c in customers %}
-      <tr>
-        <td><a href="/admin/chats/{{ c.id }}">{{ c.name or 'Без име' }}</a></td>
-        <td>{{ c.phone }}</td><td>{{ c.email }}</td>
-        <td>{{ CHANNEL_LABELS.get(c.channel, c.channel) }}</td>
-        <td>{{ c.booking_count }}</td>
-        <td>{{ c.last_booking | bgdt(tz) if c.last_booking else '–' }}</td>
+      <tr data-href="/admin/customers/{{ c.id }}">
+        <td><a href="/admin/customers/{{ c.id }}"><b>{{ c.name or 'Без име' }}</b></a><small>{{ CHANNEL_LABELS.get(c.channel, c.channel) if c.channel != 'phone' else 'по телефона' }}</small></td>
+        <td>{% if tel_href(c.phone) %}<a class="tel" href="{{ tel_href(c.phone) }}" aria-label="Обади се на {{ c.name or c.phone }}">📞 {{ c.phone }}</a>{% else %}<span class="hint">–</span>{% endif %}</td>
+        <td>{{ c.last.start | bgdt(tz) if c.last else '–' }}</td>
+        <td>{{ c.last.service if c.last else '–' }}{% if c.last and c.last.staff %}<small>при {{ c.last.staff }}</small>{% endif %}</td>
+        <td>{{ c.next.start | bgdt(tz) if c.next else '–' }}</td>
+        <td>{{ c.visits }}</td>
       </tr>
     {% endfor %}
     </tbody>
   </table>
   {% else %}<p class="hint">Няма намерени клиенти.</p>{% endif %}
 </div>
+<style>
+.clients small{display:block;color:var(--muted);font-size:12px}
+.clients tbody tr{cursor:pointer}.clients tbody tr:hover{background:#f6f7f9}
+.clients a{text-decoration:none}
+.tel{white-space:nowrap;font-weight:600}
+</style>
+<script>
+document.querySelectorAll(".clients tr[data-href]").forEach(r => r.addEventListener("click", e => {
+  if (!e.target.closest("a")) location.href = r.dataset.href;
+}));
+</script>
 {% endblock %}

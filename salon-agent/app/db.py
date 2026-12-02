@@ -444,6 +444,15 @@ class Database:
             (salon_id, like, like, like),
         )
 
+    def customer_bookings(self, salon_id: int, customer_id: int) -> list[dict]:
+        return self.all("SELECT * FROM bookings WHERE salon_id = ? AND customer_id = ? ORDER BY start DESC",
+                        (salon_id, customer_id))
+
+    def bookings_with_customer(self, salon_id: int) -> list[dict]:
+        """Alle Termine des Salons mit Kundin (für die Kundenliste: letzter Besuch, nächster Termin)."""
+        return self.all("SELECT * FROM bookings WHERE salon_id = ? AND customer_id IS NOT NULL AND status = 'booked'",
+                        (salon_id,))
+
     # --- Nachrichten -------------------------------------------------------
     def add_message(self, salon_id: int, customer_id: int, direction: str, author: str, text: str) -> int:
         now = iso(utcnow())

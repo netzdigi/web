@@ -32,7 +32,7 @@
           <b>{{ c.time[:5] if c.time != 'цял ден' else 'цял ден' }}</b> {{ c.title }}<em>iPhone{% if c.staff %} · {{ c.staff }}{% endif %}</em></div>
         {% else %}
         <button type="button" class="ev ev-{{ c.kind }}" style="top:{{ c.top }}%;height:{{ c.height }}%;left:calc({{ (c.lane / c.lanes * 100)|round(2) }}% + 3px);width:calc({{ (100 / c.lanes)|round(2) }}% - 6px);--c:{{ c.color }}"
-          data-id="{{ c.id }}" data-title="{{ c.title }}" data-time="{{ c.time }}" data-staff="{{ c.staff }}" data-kind="{{ c.kind }}"
+          data-id="{{ c.id }}" data-title="{{ c.title }}" data-time="{{ c.time }}" data-staff="{{ c.staff }}" data-kind="{{ c.kind }}" data-cid="{{ c.cid }}"
           data-date="{{ d.date.isoformat() }}" data-start="{{ c.time[:5] }}">
           <b>{{ c.time[:5] }}</b> {{ c.title }}{% if c.kind == 'ai' %}<em>асистентката</em>{% endif %}
         </button>
@@ -82,6 +82,7 @@
 <dialog id="evd" aria-labelledby="evd-t">
   <h2 id="evd-t"></h2>
   <p class="hint" id="evd-m"></p>
+  <p id="evd-c" hidden><a id="evd-cl" href="#">Клиентска карта →</a></p>
   <form method="post" action="/admin/calendar/move" id="evd-move">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="event_id"><input type="hidden" name="back_start" value="{{ monday }}"><input type="hidden" name="back_staff" value="{{ staff }}">
     <div class="row">
@@ -133,6 +134,8 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
     document.getElementById("evd-t").textContent = b.dataset.title;
     document.getElementById("evd-m").textContent = b.dataset.time + (b.dataset.staff ? " · " + b.dataset.staff : "")
       + ({ ai: " · записан от асистентката", block: " · блокирано време", manual: " · въведен от салона" })[b.dataset.kind];
+    document.getElementById("evd-c").hidden = !b.dataset.cid;
+    document.getElementById("evd-cl").href = "/admin/customers/" + b.dataset.cid;
     d.querySelectorAll("input[name=event_id]").forEach(i => i.value = b.dataset.id);
     document.getElementById("m-date").value = b.dataset.date;
     document.getElementById("m-time").value = b.dataset.start;

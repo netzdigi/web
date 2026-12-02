@@ -335,7 +335,7 @@ def calendar_page(request: Request, start: str = "", staff: str = "all"):
         kind = "ext" if src == "external" else "block" if src == "block" else "ai" if (e.id in by_event and by_event[e.id]["source"] == "ai") or src == "salon-agent" else "manual"
         cells.append({"id": e.id, "day": day, "top": round(top, 2), "height": round(height, 2), "title": e.summary,
                       "time": f"{ls:%H:%M}–{le:%H:%M}", "staff": names.get(sid_, ""), "color": colors.get(sid_, "#0a0a0a"),
-                      "kind": kind})
+                      "kind": kind, "cid": (by_event.get(e.id) or {}).get("customer_id") or ""})
     for d in range(7):  # überlappende Termine nebeneinander
         group, g_end = [], -1.0
 
@@ -565,11 +565,85 @@ def notifications_api(request: Request, after: int = 0):
 
 # --- Kundinnen --------------------------------------------------------------
 
+def tel_href(phone: str) -> str:
+    """Telefonnummer als anklickbarer Link (tel:+359…) – auf dem Handy wird direkt gewählt."""
+    n = normalize_phone_bg(phone)
+    if not n:
+        digits = re.sub(r"[^\d+]", "", phone or "")
+        n = digits if len(re.sub(r"\D", "", digits)) >= 6 else ""
+    return f"tel:{n}" if n else ""
+
+
+templates.env.globals["tel_href"] = tel_href
+
+
+def _visits(bookings: list[dict], now: datetime) -> tuple[dict | None, dict | None, int]:
+    """(letzter Besuch, nächster Termin, Anzahl Besuche) – nur nicht abgesagte Termine."""
+    past, future = [], []
+    for b in bookings:
+        if b["status"] != "booked":
+            continue
+        (past if datetime.fromisoformat(b["start"]) <= now else future).append(b)
+    key = lambda b: datetime.fromisoformat(b["start"])  # noqa: E731
+    return (max(past, key=key) if past else None, min(future, key=key) if future else None, len(past))
+
+
 @router.get("/customers", response_class=HTMLResponse)
 def customers(request: Request, q: str = ""):
     _, sid = ctx(request)
-    rows = [c for c in _db(request).search_customers(sid, q) if c["channel"] != "test"]
+    db = _db(request)
+    now = _registry(request).get(sid).booking.now()
+    by_customer: dict[int, list] = {}
+    for b in db.bookings_with_customer(sid):
+        by_customer.setdefault(b["customer_id"], []).append(b)
+    rows = []
+    for c in db.search_customers(sid, q):
+        if c["channel"] == "test":
+            continue
+        last, nxt, visits = _visits(by_customer.get(c["id"], []), now)
+        rows.append({**c, "last": last, "next": nxt, "visits": visits})
     return render(request, "customers.html", "customers", customers=rows, q=q)
+
+
+@router.get("/customers/{cid}", response_class=HTMLResponse)
+def customer_detail(request: Request, cid: int):
+    _, sid = ctx(request)
+    db = _db(request)
+    c = db.get_customer(cid, sid)
+    if not c:
+        raise HTTPException(404)
+    now = _registry(request).get(sid).booking.now()
+    history = db.customer_bookings(sid, cid)
+    last, nxt, visits = _visits(history, now)
+    cancelled = sum(1 for b in history if b["status"].startswith("cancelled"))
+    services: dict[str, int] = {}
+    for b in history:
+        if b["status"] == "booked" and datetime.fromisoformat(b["start"]) <= now:
+            services[b["service"]] = services.get(b["service"], 0) + 1
+    favorite = max(services, key=services.get) if services else ""
+    days_since = (now.date() - datetime.fromisoformat(last["start"]).date()).days if last else None
+    for b in history:
+        b["past"] = datetime.fromisoformat(b["start"]) <= now
+    return render(request, "customer.html", "customers", c=c, history=history, last=last, nxt=nxt,
+                  visits=visits, cancelled=cancelled, favorite=favorite, days_since=days_since,
+                  messages=len(db.recent_messages(sid, cid, limit=500)))
+
+
+@router.post("/customers/{cid}")
+async def customer_save(request: Request, cid: int):
+    form = await form_checked(request)
+    _, sid = ctx(request)
+    db = _db(request)
+    if not db.get_customer(cid, sid):
+        raise HTTPException(404)
+    phone = str(form.get("phone", "")).strip()[:40]
+    email = str(form.get("email", "")).strip()[:120]
+    if email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        flash(request, "Невалиден имейл.", "error")
+        return _redirect(f"/admin/customers/{cid}")
+    db.update_customer(cid, sid, name=str(form.get("name", "")).strip()[:80], phone=phone, email=email)
+    flash(request, "Запазено.")
+    return _redirect(f"/admin/customers/{cid}")
 
 
 # --- Einstellungen ----------------------------------------------------------
