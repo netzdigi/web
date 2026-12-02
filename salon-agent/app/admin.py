@@ -1422,7 +1422,7 @@ def salons(request: Request):
     for s in db.list_salons():
         owner = db.users_for_salon(s["id"])
         rows.append({**s, "owners": ", ".join(u["email"] for u in owner) or "–"})
-    return render(request, "salons.html", "salons", salons=rows)
+    return render(request, "salons.html", "salons", salons=rows, leads=_db(request).leads())
 
 
 @router.post("/salons")

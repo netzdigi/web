@@ -38,4 +38,14 @@
     <p><button>Създай</button></p>
   </form>
 </div>
+<div class="card">
+  <h2>Заявки за демонстрация от сайта</h2>
+  {% if leads %}
+  <div class="scroll"><table>
+    <thead><tr><th>Кога</th><th>Име</th><th>Салон</th><th>Телефон</th></tr></thead>
+    <tbody>{% for l in leads %}<tr><td>{{ l.created_at | bgdt(None) }}</td><td>{{ l.name }}</td><td>{{ l.salon }}</td>
+      <td>{% if tel_href(l.phone) %}<a href="{{ tel_href(l.phone) }}">📞 {{ l.phone }}</a>{% else %}{{ l.phone }}{% endif %}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% else %}<p class="hint">Още няма заявки. Формулярът е на началната страница: <a href="/">{{ request.base_url }}</a></p>{% endif %}
+</div>
 {% endblock %}

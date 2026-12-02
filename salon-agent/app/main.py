@@ -5,13 +5,14 @@ import hashlib
 import hmac
 import json
 import logging
+import re
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
 from fastapi import BackgroundTasks, FastAPI, Request, Response
-from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from starlette.middleware.sessions import SessionMiddleware
 
 from .agent import LLM, AnthropicLLM
@@ -83,9 +84,46 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
 
     app.include_router(admin_router)
 
-    @app.get("/")
+    # --- Website (Landingpage) und Anfragen für eine Demonstration -------------
+    landing = (Path(__file__).parent / "static" / "landing.html").read_text(encoding="utf-8")
+    lead_hits: dict[str, list[float]] = {}
+
+    @app.get("/", response_class=HTMLResponse)
     def root():
-        return RedirectResponse("/admin")
+        return HTMLResponse(landing)
+
+    @app.post("/demo-request")
+    async def demo_request(request: Request):
+        import time
+
+        from .messaging import normalize_phone_bg
+
+        try:
+            data = await request.json()
+        except ValueError:
+            data = {}
+        if not isinstance(data, dict):
+            data = {}
+        if str(data.get("website", "")).strip():  # Falle für Bots: Feld ist für Menschen unsichtbar
+            return JSONResponse({"ok": True})
+        ip = request.client.host if request.client else "?"
+        now_s = time.monotonic()
+        hits = [t for t in lead_hits.get(ip, []) if now_s - t < 3600]
+        if len(hits) >= 5:
+            return JSONResponse({"error": "Твърде много заявки. Опитайте по-късно или се обадете."}, status_code=429)
+        name = str(data.get("name", "")).strip()[:80]
+        salon = str(data.get("salon", "")).strip()[:120]
+        phone = str(data.get("phone", "")).strip()[:40]
+        if not name or not salon or not phone:
+            return JSONResponse({"error": "Попълнете име, салон и телефон."}, status_code=400)
+        if not normalize_phone_bg(phone) and len(re.sub(r"\D", "", phone)) < 6:
+            return JSONResponse({"error": "Невалиден телефон."}, status_code=400)
+        lead_hits[ip] = hits + [now_s]
+        db.add_lead(name, salon, phone)
+        if settings.admin_email:
+            sender.send_email(settings.admin_email, f"Нова заявка за демонстрация: {salon}",
+                              f"Име: {name}\nСалон: {salon}\nТелефон: {phone}\n\nВсички заявки: {settings.base_url}/admin/salons")
+        return JSONResponse({"ok": True, "name": name.split(" ")[0]})
 
     # --- Absage per Link aus der Bestätigungs-E-Mail (ohne Login) ---------------
     from fastapi.templating import Jinja2Templates

@@ -127,6 +127,13 @@ CREATE TABLE IF NOT EXISTS events (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_events_salon ON events (salon_id, cal, start);
+CREATE TABLE IF NOT EXISTS leads (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    salon TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS deliveries (
     id INTEGER PRIMARY KEY,
     salon_id INTEGER NOT NULL REFERENCES salons(id),
@@ -443,6 +450,14 @@ class Database:
                ORDER BY c.id DESC LIMIT 200""",
             (salon_id, like, like, like),
         )
+
+    # --- Anfragen von der Website ------------------------------------------
+    def add_lead(self, name: str, salon: str, phone: str) -> int:
+        return self.execute("INSERT INTO leads (name, salon, phone, created_at) VALUES (?, ?, ?, ?)",
+                            (name, salon, phone, iso(utcnow()))).lastrowid
+
+    def leads(self, limit: int = 50) -> list[dict]:
+        return self.all("SELECT * FROM leads ORDER BY id DESC LIMIT ?", (limit,))
 
     def customer_bookings(self, salon_id: int, customer_id: int) -> list[dict]:
         return self.all("SELECT * FROM bookings WHERE salon_id = ? AND customer_id = ? ORDER BY start DESC",
