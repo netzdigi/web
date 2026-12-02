@@ -10,7 +10,7 @@ import re
 import smtplib
 from dataclasses import dataclass, field
 from email.message import EmailMessage
-from email.utils import formataddr, parseaddr
+from email.utils import formataddr, formatdate, make_msgid, parseaddr
 from typing import Protocol
 
 import httpx
@@ -83,6 +83,10 @@ def build_email(sender: str, to: str, subject: str, text: str, html: str | None 
                 reply_to: str | None = None, from_name: str | None = None) -> EmailMessage:
     """E-Mail mit Text, HTML und optionaler Kalenderdatei (für SMTP und Gmail gleich)."""
     msg = EmailMessage()
+    # Datum und eindeutige ID: fehlen sie, stufen manche Anbieter die Mail herab und zeigen nur Text
+    msg["Date"] = formatdate(localtime=False)
+    domain = parseaddr(sender)[1].rpartition("@")[2] if sender and "@" in sender else "salon-asistent.local"
+    msg["Message-ID"] = make_msgid(domain=domain)
     if from_name:  # Absendername = Name des Studios
         sender = formataddr((from_name, parseaddr(sender)[1])) if sender else from_name
     if sender:
@@ -95,7 +99,9 @@ def build_email(sender: str, to: str, subject: str, text: str, html: str | None 
     if html:
         msg.add_alternative(html, subtype="html")
     if ics:
-        msg.add_attachment(ics.encode("utf-8"), maintype="text", subtype="calendar", filename="chas.ics")
+        # Als normaler Anhang (nicht als „Einladung“ text/calendar): sonst zeigen Outlook, GMX u. a.
+        # die Mail wie eine Termineinladung im Textmodus. Die .ics-Datei öffnet sich trotzdem im Kalender.
+        msg.add_attachment(ics.encode("utf-8"), maintype="application", subtype="ics", filename="chas.ics")
     return msg
 
 

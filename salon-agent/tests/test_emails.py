@@ -69,8 +69,13 @@ def test_real_sender_builds_multipart_with_attachment(monkeypatch):
     assert "Студио Белла" in str(msg["From"]) and "no-reply@test.bg" in str(msg["From"])
     assert str(msg["Reply-To"]) == "salon@test.bg"
     types = [p.get_content_type() for p in msg.walk()]
-    assert "text/plain" in types and "text/html" in types and "text/calendar" in types
-    att = [p for p in msg.walk() if p.get_content_type() == "text/calendar"][0]
+    assert "text/plain" in types and "text/html" in types and "application/ics" in types
+    assert "text/calendar" not in types  # keine „Einladung“ – sonst zeigen manche Programme nur Text
+    assert msg["Date"] and msg["Message-ID"]
+    # HTML ist die bevorzugte Alternative (steht nach dem Text) – Mailprogramme zeigen dann direkt HTML
+    alt = [p for p in msg.walk() if p.get_content_type() == "multipart/alternative"][0]
+    assert [p.get_content_type() for p in alt.iter_parts()] == ["text/plain", "text/html"]
+    att = [p for p in msg.walk() if p.get_content_type() == "application/ics"][0]
     assert att.get_filename() == "chas.ics"
 
 
