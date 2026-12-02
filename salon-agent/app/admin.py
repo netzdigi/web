@@ -464,13 +464,26 @@ async def calendar_new(request: Request):
     except ValueError:
         start = None
     name = str(form.get("name", "")).strip()[:80]
+    email = str(form.get("email", "")).strip().lower()[:120]
     if not service or not start or not name:
         flash(request, "Изберете услуга, дата, час и име на клиентката.", "error")
         return _redirect(_back(form))
+    if email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        flash(request, "Невалиден имейл на клиентката.", "error")
+        return _redirect(_back(form))
     r = tenant.booking.salon_create(service, start, member, name, str(form.get("phone", "")).strip(),
-                                    str(form.get("note", "")).strip()[:200])
-    flash(request, f"Записано: {name}, {format_dt_bg(start, tenant.booking.tz)}" + (f" при {r.staff['name']}" if r.ok and r.staff else "")
-          if r.ok else r.message, "ok" if r.ok else "error")
+                                    str(form.get("note", "")).strip()[:200], email=email,
+                                    confirm=form.get("confirm") == "1")
+    if not r.ok:
+        flash(request, r.message, "error")
+        return _redirect(_back(form))
+    msg = f"Записано: {name}, {format_dt_bg(start, tenant.booking.tz)}" + (f" при {r.staff['name']}" if r.staff else "") + "."
+    if "email" in r.sent:
+        msg += (f" Потвърждението е изпратено на {email}." if r.sent["email"]
+                else " Имейлът НЕ е изпратен – изпращането на имейли още не е настроено.")
+    if r.sent.get("sms"):
+        msg += " SMS е изпратен."
+    flash(request, msg, "ok" if r.sent.get("email", True) else "error")
     return _redirect(_back(form))
 
 

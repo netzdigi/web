@@ -61,6 +61,9 @@
         <div><label for="n-name">Клиентка</label><input id="n-name" type="text" name="name" required></div>
         <div><label for="n-phone">Телефон</label><input id="n-phone" type="text" name="phone"></div>
       </div>
+      <label for="n-email">Имейл на клиентката <span class="opt">(по желание – за автоматично потвърждение)</span></label>
+      <input id="n-email" type="email" name="email" autocomplete="off" placeholder="name@example.com">
+      <label class="chk"><input type="checkbox" name="confirm" value="1" checked> Изпрати потвърждение на клиентката (имейл с час и линк за отказ{% if salon.channels.sms_sender %}, SMS{% endif %})</label>
       <label for="n-note">Бележка</label><input id="n-note" type="text" name="note">
       <p><button>Запиши</button></p>
     </form>
@@ -131,6 +134,7 @@ dialog{border:1px solid var(--line);background:#211f19;color:var(--ink);border-r
 .xbtn:hover{background:var(--ink);color:#15150f;transform:rotate(90deg);box-shadow:none}
 dialog{position:fixed}
 dialog::backdrop{background:rgba(0,0,0,.35)}
+.opt{font-weight:400;color:var(--muted);font-size:12.5px}
 .chk{display:flex;gap:8px;align-items:center;font-weight:400}.chk input{width:18px;height:18px}
 </style>
 <script>

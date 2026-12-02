@@ -7,7 +7,7 @@ import logging
 import re
 import threading
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Callable
 from zoneinfo import ZoneInfo
@@ -63,6 +63,7 @@ class BookingResult:
     booking_id: int | None = None
     start: datetime | None = None
     staff: dict | None = None
+    sent: dict = field(default_factory=dict)  # Bestätigungen: Kanal -> zugestellt?
 
 
 class BookingService:
@@ -287,7 +288,7 @@ class BookingService:
         return ", ".join(p for p in parts if p)
 
     def send_confirmations(self, customer: dict, service: dict, start: datetime, end: datetime,
-                           booking_id: int | None = None) -> None:
+                           booking_id: int | None = None) -> dict[str, bool]:
         conf = self.settings.get("confirm_channels", {})
         service_name = service["name"]
         start, end = start.astimezone(self.tz), end.astimezone(self.tz)
@@ -295,15 +296,17 @@ class BookingService:
         text = f"Потвърждение: {service_name}, {when}. {self._salon_line()}"
         short = f"Записан час: {when}, {service_name}. {self.settings.get('name', '')}".strip()
 
+        sent: dict[str, bool] = {}
         if conf.get("viber", True) and customer["channel"] == "viber":
-            self._deliver(customer, "viber", "confirmation", customer["channel_user_id"], text)
+            sent["viber"] = self._deliver(customer, "viber", "confirmation", customer["channel_user_id"], text)
         if conf.get("sms", True) and customer.get("phone"):
-            self._deliver(customer, "sms", "confirmation", customer["phone"], short)
+            sent["sms"] = self._deliver(customer, "sms", "confirmation", customer["phone"], short)
         if conf.get("email", True) and customer.get("email"):
             mail = confirmation_mail(self.salon, customer, service, start, end, booking_id,
                                      cancel_url=self.cancel_link(booking_id) if booking_id else "")
-            self._deliver(customer, "email", "confirmation", customer["email"], mail.text, subject=mail.subject,
-                          html=mail.html, ics=mail.ics)
+            sent["email"] = self._deliver(customer, "email", "confirmation", customer["email"], mail.text,
+                                          subject=mail.subject, html=mail.html, ics=mail.ics)
+        return sent
 
     def _deliver(self, customer: dict | None, channel: str, kind: str, recipient: str,
                  text: str, subject: str = "", html: str | None = None, ics: str | None = None) -> bool:
@@ -398,7 +401,7 @@ class BookingService:
 
     # --- Aktionen des Salons im Kalender ------------------------------------------
     def salon_create(self, service: dict, start: datetime, member: dict | None, name: str, phone: str = "",
-                     note: str = "") -> BookingResult:
+                     note: str = "", email: str = "", confirm: bool = True) -> BookingResult:
         """Termin, den der Salon selbst einträgt (z. B. Anruf am Empfang). Prüft Kollisionen, keine Fristen."""
         start = start.astimezone(self.tz)
         end = start + timedelta(minutes=int(service["duration"]))
@@ -417,13 +420,25 @@ class BookingService:
             desc = "\n".join(filter(None, [f"Телефон: {phone}" if phone else "", note, "Въведено от салона"]))
             event_id = self.staff_calendar(chosen).create_event(start, end, title, desc, private=private)
             customer_id = None
-            if phone:
-                c = self.db.get_or_create_customer(self.salon_id, "phone", normalize_phone_bg(phone) or phone, name)
-                self.db.update_customer(c["id"], self.salon_id, phone=phone)
+            email = (email or "").strip().lower()
+            if phone or email:
+                key = ("phone", normalize_phone_bg(phone) or phone) if phone else ("email", email)
+                c = self.db.get_or_create_customer(self.salon_id, key[0], key[1], name)
+                fields = {"phone": phone} if phone else {}
+                if email:
+                    fields["email"] = email
+                if not c.get("name") and name:
+                    fields["name"] = name
+                self.db.update_customer(c["id"], self.salon_id, **fields)
                 customer_id = c["id"]
             booking_id = self.db.add_booking(self.salon_id, customer_id, service["name"], start, end, event_id,
                                              "manual", staff=chosen["name"] if chosen else "")
-        return BookingResult(True, "Записано", booking_id, start, chosen)
+        sent: dict[str, bool] = {}
+        if confirm and customer_id:
+            # Bestätigung wie bei Buchungen der Assistentin (E-Mail mit Kalenderdatei und Absage-Link, SMS)
+            sent = self.send_confirmations(self.db.get_customer(customer_id, self.salon_id), service, start, end,
+                                           booking_id)
+        return BookingResult(True, "Записано", booking_id, start, chosen, sent=sent)
 
     def block_time(self, start: datetime, end: datetime, member: dict | None, title: str = "") -> str:
         """Blockiert Zeit (Pause, Arzttermin …) – für eine Mitarbeiterin oder alle."""

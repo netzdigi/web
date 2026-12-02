@@ -157,3 +157,26 @@ def test_time_fields_are_24h_selects(client):
     assert '<select name="time" id="n-time"' in page and "<option>18:30</option>" in page and "PM" not in page
     hours = client.get("/admin/hours").text
     assert 'type="time"' not in hours and '<option value="" selected>няма</option>' in hours
+
+
+def test_manual_booking_with_email_sends_confirmation(db, client, sender, internal):
+    back = {"csrf": token(client), "back_start": "2026-12-07", "back_staff": "all"}
+    sender.sent.clear()
+    r = client.post("/admin/calendar/new", data={**back, "service": "Педикюр", "date": "2026-12-09", "time": "16:45",
+                                                  "name": "Ива Петрова", "email": " Iva@Abv.bg ", "confirm": "1"})
+    assert "Потвърждението е изпратено на iva@abv.bg" in r.text
+    mail = [m for m in sender.sent if m["channel"] == "email" and m["to"] == "iva@abv.bg"]
+    assert len(mail) == 1 and mail[0]["ics"] and "/cancel/" in mail[0]["html"] and "16:45" in mail[0]["text"]
+    c = db.one("SELECT * FROM customers WHERE salon_id = ? AND email = ?", (internal, "iva@abv.bg"))
+    assert c["name"] == "Ива Петрова" and c["channel"] == "email"
+    b = db.one("SELECT * FROM bookings WHERE salon_id = ? AND customer_id = ?", (internal, c["id"]))
+    assert b["source"] == "manual"
+    # ohne Häkchen keine Nachricht, falsche Adresse wird abgelehnt
+    sender.sent.clear()
+    client.post("/admin/calendar/new", data={**back, "service": "Педикюр", "date": "2026-12-10", "time": "10:00",
+                                             "name": "Ана", "email": "ana@abv.bg"})
+    assert not [m for m in sender.sent if m["channel"] == "email" and m["to"] == "ana@abv.bg"]
+    r = client.post("/admin/calendar/new", data={**back, "service": "Педикюр", "date": "2026-12-10", "time": "12:00",
+                                                 "name": "Бо", "email": "kein-mail"})
+    assert "Невалиден имейл" in r.text
+    assert 'name="email"' in client.get("/admin/calendar").text

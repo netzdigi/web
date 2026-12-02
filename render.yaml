@@ -45,8 +45,10 @@ services:
         sync: false
       - key: META_APP_SECRET
         sync: false
-      - key: SMTP_HOST         # E-Mail-Versand (optional, später)
-        sync: false
+      - key: SMTP_HOST         # E-Mail-Versand über Gmail (SMTP_USER + App-Passwort in Render eintragen)
+        value: smtp.gmail.com
+      - key: SMTP_PORT
+        value: "587"
       - key: SMTP_USER
         sync: false
       - key: SMTP_PASSWORD
