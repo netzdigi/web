@@ -35,7 +35,7 @@
         <button type="button" class="ev ev-{{ c.kind }}" style="top:{{ c.top }}%;height:{{ c.height }}%;left:calc({{ (c.lane / c.lanes * 100)|round(2) }}% + 3px);width:calc({{ (100 / c.lanes)|round(2) }}% - 6px);--c:{{ c.color }}"
           data-id="{{ c.id }}" data-title="{{ c.title }}" data-time="{{ c.time }}" data-staff="{{ c.staff }}" data-kind="{{ c.kind }}" data-cid="{{ c.cid }}"
           data-date="{{ d.date.isoformat() }}" data-start="{{ c.time[:5] }}">
-          <b>{{ c.time[:5] }}</b> {{ c.title }}{% if c.kind == 'ai' %}<em>асистентката</em>{% endif %}
+          <b>{{ c.time[:5] }}</b>{% if c.ok %} <span title="Потвърди, че ще дойде">✓</span>{% endif %} {{ c.title }}{% if c.kind == 'ai' %}<em>асистентката</em>{% endif %}
         </button>
         {% endif %}
         {% endfor %}
@@ -82,6 +82,20 @@
     </form>
   </details>
 </div>
+
+{% if waitlist %}
+<div class="card">
+  <h2>Лист на чакащите</h2>
+  <p class="hint" style="margin-top:-6px">При отказ всички чакащи за този ден получават съобщение автоматично – първата, която запише, получава часа.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Ден</th><th>Клиентка</th><th>Телефон</th><th>Услуга</th><th>Статус</th><th></th></tr></thead>
+    <tbody>{% for w in waitlist %}<tr><td>{{ w.day[8:10] }}.{{ w.day[5:7] }}</td><td>{{ w.name }}</td>
+      <td>{% if tel_href(w.phone) %}<a href="{{ tel_href(w.phone) }}">📞 {{ w.phone }}</a>{% else %}{{ w.phone or w.email }}{% endif %}</td>
+      <td>{{ w.service }}</td><td>{% if w.status == 'offered' %}<span class="tag ok">получи предложение</span>{% else %}<span class="tag">чака</span>{% endif %}</td>
+      <td><form method="post" action="/admin/calendar/waitlist/remove" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ w.id }}"><input type="hidden" name="back_start" value="{{ monday }}"><input type="hidden" name="back_staff" value="{{ staff }}"><button class="link">премахни</button></form></td></tr>{% endfor %}</tbody>
+  </table></div>
+</div>
+{% endif %}
 
 <dialog id="evd" aria-labelledby="evd-t">
   <button type="button" class="xbtn" aria-label="Затвори" onclick="document.getElementById('evd').close()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>

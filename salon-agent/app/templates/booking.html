@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>Запази час – {{ salon.name }}</title>
+<meta name="description" content="Запазете час онлайн в {{ salon.name }}{% if s.address %}, {{ s.address }}{% endif %}.">
+<style>
+*{box-sizing:border-box}
+:root{--bg:#f3f1ea;--card:#fff;--ink:#15150f;--muted:#6f6b5f;--line:#e7e4da;--lime:#d7f25c;--dark:#15150f}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+.wrap{max-width:600px;margin:0 auto;padding:16px 16px 120px}
+.hero{background:var(--dark);background-image:radial-gradient(120% 140% at 85% 0%,#3b3622 0%,#15150f 60%);color:#fff;border-radius:24px;padding:22px;display:flex;gap:14px;align-items:center}
+.logo{width:56px;height:56px;border-radius:16px;flex:none;display:grid;place-items:center;overflow:hidden;background:linear-gradient(140deg,#f3e3a8,#c9a95c);color:#1b1a14;font-weight:700;font-size:24px}
+.logo img{width:100%;height:100%;object-fit:contain;background:#fff;padding:4px}
+.hero h1{margin:0;font-size:22px;letter-spacing:-.02em;line-height:1.15}
+.hero p{margin:4px 0 0;color:#c9c5b6;font-size:14px}
+.hero a{color:#e9e2c6}
+.step{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:18px;margin-top:12px}
+.step h2{margin:0 0 12px;font-size:16px;display:flex;align-items:center;gap:10px}
+.step h2 i{width:24px;height:24px;border-radius:50%;background:var(--dark);color:var(--lime);display:grid;place-items:center;font:700 12px Inter,sans-serif;font-style:normal;flex:none}
+.step.off{opacity:.45;pointer-events:none}
+.svcs{display:grid;gap:8px}
+.svc{display:flex;justify-content:space-between;gap:12px;align-items:center;width:100%;text-align:left;background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px 14px;font:inherit;color:inherit;cursor:pointer;min-height:56px}
+.svc b{display:block;font-size:15px}.svc small{color:var(--muted);font-size:13px}
+.svc .pr{font-weight:700;white-space:nowrap}
+.svc[aria-pressed=true],.chip[aria-pressed=true]{border-color:var(--dark);box-shadow:0 0 0 2px var(--dark) inset;background:#fbfaf6}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{border:1px solid var(--line);background:#fff;border-radius:99px;padding:9px 14px;font:inherit;font-size:14px;cursor:pointer;color:inherit;min-height:42px}
+.days{display:flex;gap:6px;overflow-x:auto;padding:2px 2px 8px;scrollbar-width:none;scroll-snap-type:x mandatory}
+.days::-webkit-scrollbar{display:none}
+.day{flex:none;width:58px;height:70px;border-radius:14px;border:1px solid var(--line);background:#fff;display:grid;place-items:center;align-content:center;gap:2px;cursor:pointer;font:inherit;color:inherit;scroll-snap-align:start;padding:0}
+.day span{font-size:11px;color:var(--muted)}.day b{font-size:19px;line-height:1}.day em{width:6px;height:6px;border-radius:50%;background:#c5e04a;font-style:normal}
+.day.none{opacity:.38}.day.none em{background:transparent}
+.day[aria-pressed=true]{background:var(--dark);color:#fff;border-color:var(--dark)}.day[aria-pressed=true] span{color:#c9c5b6}.day[aria-pressed=true] em{background:var(--lime)}
+.month{font-size:13px;color:var(--muted);margin:0 0 8px}
+.times{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:8px}
+.time{border:1px solid var(--line);background:#fff;border-radius:12px;padding:11px 0;font:600 15px Inter,sans-serif;cursor:pointer;color:inherit;min-height:46px}
+.time small{display:block;font-weight:400;font-size:11px;color:var(--muted)}
+.time[aria-pressed=true]{background:var(--lime);border-color:#b5cf3f}
+.empty{color:var(--muted);font-size:14px;margin:4px 0 0}
+.wl{margin-top:12px;padding:14px;border-radius:14px;background:#faf8f1;border:1px dashed #d9d6cc}
+.wl b{display:block;margin-bottom:4px}
+label{display:block;font-size:13px;font-weight:600;margin:12px 0 5px}
+label small{font-weight:400;color:var(--muted)}
+input{width:100%;height:50px;padding:0 14px;border:1px solid #d9d6cc;border-radius:12px;font:16px Inter,sans-serif;background:#fff;color:var(--ink)}
+input:focus{outline:none;border-color:var(--dark);box-shadow:0 0 0 3px rgba(21,21,15,.1)}
+.hp{position:absolute!important;left:-9999px;width:1px;height:1px;overflow:hidden}
+.btn{display:block;width:100%;height:54px;border:0;border-radius:14px;background:var(--dark);color:#fff;font:700 16px Inter,sans-serif;cursor:pointer;margin-top:16px}
+.btn.lime{background:var(--lime);color:var(--dark)}
+.btn:disabled{opacity:.5;cursor:default}
+.btn.sec{background:#fff;color:var(--ink);border:1px solid #d9d6cc}
+.err{color:#a32626;font-size:14px;margin:10px 0 0;min-height:0}
+.sum{position:fixed;left:0;right:0;bottom:0;padding:12px 16px calc(12px + env(safe-area-inset-bottom));background:rgba(243,241,234,.92);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-top:1px solid var(--line)}
+.sum div{max-width:600px;margin:0 auto;display:flex;gap:12px;align-items:center;justify-content:space-between;font-size:14px}
+.sum b{display:block;font-size:15px}
+.sum button{height:46px;border-radius:12px;border:0;background:var(--dark);color:#fff;font:700 15px Inter,sans-serif;padding:0 18px;cursor:pointer;flex:none}
+.done{text-align:center;padding:26px 18px}
+.done .ok{width:64px;height:64px;border-radius:50%;background:var(--lime);display:grid;place-items:center;margin:0 auto 12px;font-size:30px}
+.done h2{justify-content:center;font-size:22px}
+.foot{text-align:center;color:var(--muted);font-size:12px;margin-top:22px}
+.foot a{color:inherit}
+@media(prefers-reduced-motion:no-preference){.step{animation:in .35s ease both}@keyframes in{from{opacity:0;transform:translateY(6px)}}}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <header class="hero">
+    <div class="logo" aria-hidden="true">{% if logo %}<img src="{{ logo }}" alt="">{% else %}{{ (salon.name or 'С')[:1] }}{% endif %}</div>
+    <div><h1>{{ salon.name }}</h1>
+      <p>Запазете час онлайн{% if s.address %} · <a href="https://www.google.com/maps/search/?api=1&query={{ s.address | urlencode }}" target="_blank" rel="noopener">{{ s.address }}</a>{% endif %}{% if s.phone %} · <a href="tel:{{ s.phone | replace(' ', '') }}">{{ s.phone }}</a>{% endif %}</p></div>
+  </header>
+
+  <div id="flow">
+  <section class="step" id="st-svc" aria-labelledby="h-svc">
+    <h2 id="h-svc"><i>1</i>Услуга</h2>
+    <div class="svcs" id="svcs">
+      {% for x in services %}
+      <button type="button" class="svc" data-name="{{ x.name }}" aria-pressed="false"><span><b>{{ x.name }}</b><small>{{ x.duration }} мин{% if x.note %} · {{ x.note }}{% endif %}</small></span><span class="pr">{{ x.price }}</span></button>
+      {% endfor %}
+    </div>
+  </section>
+
+  {% if team %}
+  <section class="step off" id="st-staff" aria-labelledby="h-staff">
+    <h2 id="h-staff"><i>2</i>При кого?</h2>
+    <div class="chips" id="staff"></div>
+  </section>
+  {% endif %}
+
+  <section class="step off" id="st-day" aria-labelledby="h-day">
+    <h2 id="h-day"><i>{{ 3 if team else 2 }}</i>Ден и час</h2>
+    <p class="month" id="month"></p>
+    <div class="days" id="days" role="group" aria-label="Ден"></div>
+    <div class="times" id="times" role="group" aria-label="Час"></div>
+    <p class="empty" id="noslots" hidden>Няма свободни часове в този ден.</p>
+    <div class="wl" id="wl" hidden>
+      <b>Няма място? Запишете се в листа на чакащите.</b>
+      <span class="empty">Ако някой откаже, ще ви пишем веднага – първата, която запише, получава часа.</span>
+      <button type="button" class="btn sec" id="wl-open">Запиши ме в листа на чакащите</button>
+    </div>
+  </section>
+
+  <section class="step off" id="st-me" aria-labelledby="h-me">
+    <h2 id="h-me"><i>{{ 4 if team else 3 }}</i>Вашите данни</h2>
+    <form id="form" novalidate>
+      <label for="f-name">Име</label><input id="f-name" autocomplete="name" required>
+      <label for="f-phone">Телефон</label><input id="f-phone" type="tel" autocomplete="tel" required placeholder="0888 123 456">
+      <label for="f-email">Имейл <small>(за потвърждение и напомняне)</small></label><input id="f-email" type="email" autocomplete="email" placeholder="name@example.com">
+      <label class="hp" aria-hidden="true">Уебсайт<input id="f-web" tabindex="-1" autocomplete="off"></label>
+      <p class="err" id="err" role="alert"></p>
+      <button class="btn lime" id="go">Запази час</button>
+      <p class="empty" style="margin-top:10px;font-size:12px">Данните ви се използват само за този час и се виждат само от салона.</p>
+    </form>
+  </section>
+  </div>
+
+  <section class="step done" id="done" hidden aria-live="polite">
+    <div class="ok" aria-hidden="true">✓</div>
+    <h2 id="done-h">Часът е запазен!</h2>
+    <p id="done-p"></p>
+    <a class="btn" id="done-cal" target="_blank" rel="noopener" style="display:grid;place-items:center;text-decoration:none">Добави в Google Календар</a>
+    <a class="btn sec" id="done-cancel" style="display:grid;place-items:center;text-decoration:none">Откажи часа</a>
+  </section>
+
+  <p class="foot">Онлайн записване от <a href="/">Салон Асистент</a></p>
+</main>
+<div class="sum" id="sum" hidden><div><span id="sum-t"></span><button type="button" id="sum-go">Напред</button></div></div>
+
+<script>
+{
+  const SLUG = {{ salon.slug | tojson }}, TEAM = {{ team | tojson }}, SERVICES = {{ services | tojson }};
+  const N = {{ days_ahead }}, TODAY = {{ today | tojson }}, PRE = {{ pre | tojson }};
+  const WD = ["нд","пн","вт","ср","чт","пт","сб"], MON = ["януари","февруари","март","април","май","юни","юли","август","септември","октомври","ноември","декември"];
+  const $ = id => document.getElementById(id);
+  const st = { service: "", staff: "", date: "", start: "", time: "", staffName: "", mode: "book" };
+  const enable = (id, on) => { const el = $(id); if (el) el.classList.toggle("off", !on); };
+  const press = (box, el) => box.querySelectorAll("[aria-pressed]").forEach(b => b.setAttribute("aria-pressed", b === el));
+  const api = async (path, opts) => { const r = await fetch(`/b/${encodeURIComponent(SLUG)}${path}`, opts); const d = await r.json().catch(() => ({})); return [r.ok, d]; };
+  const scrollTo = id => { const el = $(id); if (el) el.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }); };
+
+  function summary() {
+    const svc = SERVICES.find(x => x.name === st.service);
+    const parts = [svc ? `<b>${svc.name}</b>` : ""];
+    if (st.time) parts.push(`${fmtDay(st.date)}, ${st.time}${st.staffName ? " · " + st.staffName : ""}`);
+    $("sum-t").innerHTML = parts.join("");
+    $("sum").hidden = !st.service || !$("done").hidden;
+    $("sum-go").textContent = st.time ? "Към данните" : "Избери час";
+  }
+  const fmtDay = d => { const x = new Date(d + "T12:00:00"); return `${WD[x.getDay()]}, ${x.getDate()} ${MON[x.getMonth()]}`; };
+
+  // 1) Leistung
+  $("svcs").onclick = e => { const b = e.target.closest(".svc"); if (!b) return; pickService(b.dataset.name, true); };
+  function pickService(name, scroll) {
+    const el = [...$("svcs").querySelectorAll(".svc")].find(b => b.dataset.name === name); if (!el) return;
+    press($("svcs"), el); st.service = name; st.start = st.time = ""; st.staffName = "";
+    if (TEAM.length) {
+      const able = TEAM.filter(m => m.services.includes(name));
+      if (!able.some(m => m.id === st.staff)) st.staff = "";
+      $("staff").innerHTML = `<button type="button" class="chip" data-id="" aria-pressed="${!st.staff}">Без значение</button>` +
+        able.map(m => `<button type="button" class="chip" data-id="${m.id}" aria-pressed="${st.staff === m.id}">${m.name}${m.title ? " · " + m.title : ""}</button>`).join("");
+      enable("st-staff", true);
+    }
+    enable("st-day", true); enable("st-me", false); loadDays(); summary();
+    if (scroll) scrollTo(TEAM.length ? "st-staff" : "st-day");
+  }
+  // 2) Mitarbeiterin
+  if ($("staff")) $("staff").onclick = e => { const b = e.target.closest(".chip"); if (!b) return; press($("staff"), b); st.staff = b.dataset.id; st.start = st.time = ""; loadDays(); scrollTo("st-day"); };
+  // 3) Tag
+  async function loadDays() {
+    $("days").innerHTML = ""; $("times").innerHTML = ""; $("noslots").hidden = true; $("wl").hidden = true;
+    const [ok, d] = await api(`/days?service=${encodeURIComponent(st.service)}&staff=${encodeURIComponent(st.staff)}`);
+    const counts = ok ? d.days : {};
+    const start = new Date(TODAY + "T12:00:00");
+    let html = "", first = "";
+    for (let i = 0; i <= N; i++) {
+      const x = new Date(start); x.setDate(start.getDate() + i);
+      const k = `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
+      const n = counts[k] || 0; if (n && !first) first = k;
+      html += `<button type="button" class="day${n ? "" : " none"}" data-d="${k}" aria-pressed="false" aria-label="${fmtDay(k)}${n ? "" : ", няма свободни часове"}"><span>${i === 0 ? "днес" : i === 1 ? "утре" : WD[x.getDay()]}</span><b>${x.getDate()}</b><em></em></button>`;
+    }
+    $("days").innerHTML = html;
+    const want = PRE.date && $("days").querySelector(`[data-d="${PRE.date}"]`) ? PRE.date : (st.date && counts[st.date] ? st.date : first || TODAY);
+    PRE.date = "";
+    pickDay(want);
+  }
+  $("days").onclick = e => { const b = e.target.closest(".day"); if (b) pickDay(b.dataset.d); };
+  async function pickDay(d) {
+    st.date = d; st.start = st.time = ""; st.staffName = "";
+    const el = $("days").querySelector(`[data-d="${d}"]`); if (el) { press($("days"), el); el.scrollIntoView({ block: "nearest", inline: "center" }); }
+    $("month").textContent = fmtDay(d);
+    $("times").innerHTML = ""; $("noslots").hidden = true; $("wl").hidden = true; enable("st-me", false); summary();
+    const [ok, r] = await api(`/slots?service=${encodeURIComponent(st.service)}&staff=${encodeURIComponent(st.staff)}&date=${d}`);
+    const slots = ok ? r.slots : [];
+    $("times").innerHTML = slots.map(x => `<button type="button" class="time" data-start="${x.start}" data-time="${x.time}" data-staff="${x.staff}" aria-pressed="false">${x.time}${!st.staff && x.staff ? `<small>${x.staff}</small>` : ""}</button>`).join("");
+    $("noslots").hidden = !!slots.length; $("wl").hidden = !!slots.length;
+  }
+  // 4) Uhrzeit
+  $("times").onclick = e => { const b = e.target.closest(".time"); if (!b) return; press($("times"), b);
+    st.start = b.dataset.start; st.time = b.dataset.time; st.staffName = b.dataset.staff; st.mode = "book";
+    $("h-me").lastChild.textContent = "Вашите данни"; $("go").textContent = "Запази час"; enable("st-me", true); summary(); scrollTo("st-me"); };
+  $("wl-open").onclick = () => { st.mode = "waitlist"; $("h-me").lastChild.textContent = `Лист на чакащите · ${fmtDay(st.date)}`; $("go").textContent = "Запиши ме"; enable("st-me", true); scrollTo("st-me"); };
+  $("sum-go").onclick = () => scrollTo(st.time ? "st-me" : "st-day");
+  // 5) Absenden
+  $("form").onsubmit = async e => {
+    e.preventDefault(); $("err").textContent = "";
+    const body = { service: st.service, staff: st.staff, start: st.start, date: st.date, name: $("f-name").value, phone: $("f-phone").value, email: $("f-email").value, website: $("f-web").value };
+    if (!body.name.trim() || !body.phone.trim()) { $("err").textContent = "Попълнете име и телефон."; return; }
+    $("go").disabled = true;
+    const [ok, d] = await api(st.mode === "waitlist" ? "/waitlist" : "/book", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    $("go").disabled = false;
+    if (!ok) { $("err").textContent = d.error || "Нещо се обърка. Опитайте отново."; if (st.mode === "book") pickDay(st.date); return; }
+    $("flow").hidden = true; $("done").hidden = false; $("sum").hidden = true;
+    if (st.mode === "waitlist") {
+      $("done-h").textContent = "Записахме ви в листа на чакащите";
+      $("done-p").textContent = `Ако се освободи място на ${fmtDay(st.date)}, ще ви пишем веднага.`;
+      $("done-cal").hidden = true; $("done-cancel").hidden = true;
+    } else {
+      $("done-p").textContent = `${d.service}, ${d.when}${d.staff ? " при " + d.staff : ""}.` + (d.email ? " Изпратихме ви потвърждение по имейл." : "");
+      const s = new Date(st.start), svc = SERVICES.find(x => x.name === st.service), en = new Date(s.getTime() + svc.duration * 60000);
+      const g = x => x.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+      $("done-cal").href = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(svc.name + " – " + {{ salon.name | tojson }})}&dates=${g(s)}/${g(en)}&location=${encodeURIComponent({{ (s.address or '') | tojson }})}`;
+      if (d.cancel_url) $("done-cancel").href = d.cancel_url; else $("done-cancel").hidden = true;
+    }
+    scrollTo("done");
+  };
+  // Vorauswahl aus dem Link (z. B. aus der Warteliste)
+  if (PRE.staff) st.staff = PRE.staff;
+  if (PRE.service) pickService(PRE.service, false);
+  else if (SERVICES.length === 1) pickService(SERVICES[0].name, false);
+}
+</script>
+</body>
+</html>

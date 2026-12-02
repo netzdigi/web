@@ -58,6 +58,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
             scheduler = BackgroundScheduler(timezone="UTC")
             scheduler.add_job(registry.sync_external_calendars, "interval", minutes=5,
                               id="ical-sync", max_instances=1, coalesce=True)
+            scheduler.add_job(registry.run_due_messages, "interval", minutes=5,
+                              id="reminders", max_instances=1, coalesce=True)
             scheduler.add_job(registry.run_due_followups, "interval", minutes=5,
                               id="followups", max_instances=1, coalesce=True)
             scheduler.start()
@@ -173,6 +175,180 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
         return pages.TemplateResponse(request, "cancel.html", {
             "state": "cancelled" if result.ok else "error", "message": result.message, "salon": tenant.salon,
             "b": b, "when": when, "token": token})
+
+    # --- Online-Buchungsseite pro Salon (/b/<kurzname>) -----------------------
+    book_hits: dict[str, list[float]] = {}
+
+    def _book_tenant(slug: str):
+        salon = db.get_salon_by_slug(slug)
+        if not salon or not salon["active"] or not salon["settings"].get("online_booking", True):
+            return None
+        return registry.get(salon["id"])
+
+    def _limited(request: Request, limit: int = 20) -> bool:
+        import time
+
+        ip = request.client.host if request.client else "?"
+        now_s = time.monotonic()
+        hits = [t for t in book_hits.get(ip, []) if now_s - t < 3600]
+        book_hits[ip] = hits + [now_s]
+        return len(hits) >= limit
+
+    @app.get("/b/{slug}", response_class=HTMLResponse)
+    def booking_page(request: Request, slug: str):
+        from .logo import logo_url
+
+        tenant = _book_tenant(slug)
+        if not tenant:
+            return pages.TemplateResponse(request, "booking_off.html", {}, status_code=404)
+        b, st = tenant.booking, tenant.salon["settings"]
+        services = [{"name": x["name"], "duration": int(x["duration"]), "price": x.get("price", ""),
+                     "note": x.get("note", "")} for x in b.services]
+        team = [{"id": m["id"], "name": m["name"], "title": m.get("title", ""), "services": m.get("services") or []}
+                for m in b.staff]
+        today = b.now().astimezone(b.tz).date()
+        return pages.TemplateResponse(request, "booking.html", {
+            "salon": tenant.salon, "s": st, "services": services, "team": team, "logo": logo_url(settings.base_url, tenant.salon),
+            "days_ahead": min(int(st.get("max_days_ahead", 45)), 60), "today": today.isoformat(),
+            "pre": {k: request.query_params.get(k, "") for k in ("service", "staff", "date")}})
+
+    def _svc_member(tenant, service_name: str, staff_id: str):
+        b = tenant.booking
+        service = b.find_service(service_name)
+        member = next((m for m in b.staff if m["id"] == staff_id), None) if staff_id else None
+        return service, member
+
+    @app.get("/b/{slug}/days")
+    def booking_days(slug: str, service: str = "", staff: str = ""):
+        from datetime import timedelta as _td
+
+        tenant = _book_tenant(slug)
+        if not tenant:
+            return JSONResponse({"error": "not found"}, status_code=404)
+        svc, member = _svc_member(tenant, service, staff)
+        if not svc:
+            return JSONResponse({"error": "Изберете услуга."}, status_code=400)
+        b = tenant.booking
+        today = b.now().astimezone(b.tz).date()
+        n = min(int(tenant.salon["settings"].get("max_days_ahead", 45)), 60)
+        counts: dict[str, int] = {}
+        for t, _ in b.free_slots_staff(svc, today, today + _td(days=n), "any", limit=2000, max_per_day=None, member=member):
+            k = t.astimezone(b.tz).date().isoformat()
+            counts[k] = counts.get(k, 0) + 1
+        return {"days": counts}
+
+    @app.get("/b/{slug}/slots")
+    def booking_slots(slug: str, service: str = "", staff: str = "", date: str = ""):
+        from datetime import date as _date
+
+        tenant = _book_tenant(slug)
+        if not tenant:
+            return JSONResponse({"error": "not found"}, status_code=404)
+        svc, member = _svc_member(tenant, service, staff)
+        try:
+            d = _date.fromisoformat(date)
+        except ValueError:
+            return JSONResponse({"error": "Невалидна дата."}, status_code=400)
+        if not svc:
+            return JSONResponse({"error": "Изберете услуга."}, status_code=400)
+        b = tenant.booking
+        slots = b.free_slots_staff(svc, d, d, "any", limit=60, max_per_day=None, member=member)
+        return {"slots": [{"start": t.isoformat(), "time": f"{t.astimezone(b.tz):%H:%M}",
+                           "staff": (m or {}).get("name", ""), "staff_id": (m or {}).get("id", "")} for t, m in slots]}
+
+    def _contact(data: dict) -> tuple[str, str, str, str]:
+        from .messaging import normalize_phone_bg
+
+        name = str(data.get("name", "")).strip()[:80]
+        phone = str(data.get("phone", "")).strip()[:40]
+        email = str(data.get("email", "")).strip().lower()[:120]
+        if not name or not phone:
+            return name, phone, email, "Попълнете име и телефон."
+        if not normalize_phone_bg(phone) and len(re.sub(r"\D", "", phone)) < 6:
+            return name, phone, email, "Невалиден телефон."
+        if email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+            return name, phone, email, "Невалиден имейл."
+        return name, phone, email, ""
+
+    @app.post("/b/{slug}/book")
+    async def booking_book(request: Request, slug: str):
+        tenant = _book_tenant(slug)
+        if not tenant:
+            return JSONResponse({"error": "not found"}, status_code=404)
+        try:
+            data = await request.json()
+        except ValueError:
+            data = {}
+        data = data if isinstance(data, dict) else {}
+        if str(data.get("website", "")).strip():  # Spam-Falle
+            return JSONResponse({"ok": True, "when": ""})
+        if _limited(request):
+            return JSONResponse({"error": "Твърде много опити. Опитайте по-късно или се обадете."}, status_code=429)
+        name, phone, email, err = _contact(data)
+        if err:
+            return JSONResponse({"error": err}, status_code=400)
+        svc, member = _svc_member(tenant, str(data.get("service", "")), str(data.get("staff", "")))
+        try:
+            start = datetime.fromisoformat(str(data.get("start", "")))
+            if start.tzinfo is None:
+                raise ValueError
+        except ValueError:
+            return JSONResponse({"error": "Изберете час."}, status_code=400)
+        if not svc:
+            return JSONResponse({"error": "Изберете услуга."}, status_code=400)
+        r = tenant.booking.book_online(svc, start, member, name, phone, email)
+        if not r.ok:
+            return JSONResponse({"error": r.message}, status_code=409)
+        b = tenant.booking
+        return {"ok": True, "when": _fmt(r.start, b.tz), "service": svc["name"],
+                "staff": (r.staff or {}).get("name", ""), "email": bool(email),
+                "cancel_url": b.cancel_link(r.booking_id)}
+
+    @app.post("/b/{slug}/waitlist")
+    async def booking_waitlist(request: Request, slug: str):
+        from datetime import date as _date
+
+        tenant = _book_tenant(slug)
+        if not tenant:
+            return JSONResponse({"error": "not found"}, status_code=404)
+        try:
+            data = await request.json()
+        except ValueError:
+            data = {}
+        data = data if isinstance(data, dict) else {}
+        if str(data.get("website", "")).strip():
+            return JSONResponse({"ok": True})
+        if _limited(request):
+            return JSONResponse({"error": "Твърде много опити. Опитайте по-късно."}, status_code=429)
+        name, phone, email, err = _contact(data)
+        if err:
+            return JSONResponse({"error": err}, status_code=400)
+        svc, member = _svc_member(tenant, str(data.get("service", "")), str(data.get("staff", "")))
+        try:
+            day = _date.fromisoformat(str(data.get("date", "")))
+        except ValueError:
+            return JSONResponse({"error": "Изберете ден."}, status_code=400)
+        if not svc:
+            return JSONResponse({"error": "Изберете услуга."}, status_code=400)
+        tenant.booking.join_waitlist(svc, member, day, name, phone, email)
+        db.add_notification(tenant.id, "waitlist", f"Лист на чакащите: {name} · {day:%d.%m}",
+                            f"{svc['name']}" + (f" при {member['name']}" if member else "") + f" · {phone}", "/admin/calendar")
+        return {"ok": True}
+
+    # --- „Ще дойда“ aus der Erinnerung -----------------------------------------
+    @app.get("/visit/{token}", response_class=HTMLResponse)
+    def visit_confirm(request: Request, token: str):
+        from .booking import parse_visit_token
+
+        ids = parse_visit_token(settings.app_secret_key, token)
+        tenant = registry.get(ids[0]) if ids else None
+        b = tenant.booking.confirm_visit(ids[1]) if tenant else None
+        if not b:
+            return pages.TemplateResponse(request, "visit.html", {"state": "invalid"}, status_code=404)
+        start = datetime.fromisoformat(b["start"])
+        return pages.TemplateResponse(request, "visit.html", {
+            "state": "ok" if b["status"] == "booked" else "cancelled", "salon": tenant.salon, "b": b,
+            "when": _fmt(start, tenant.booking.tz), "cancel_url": tenant.booking.cancel_link(b["id"])})
 
     @app.get("/ical/{token}.ics")
     def ical_feed(token: str):

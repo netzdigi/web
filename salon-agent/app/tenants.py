@@ -175,6 +175,31 @@ class Registry:
         return tenant.booking.send_to_customer(customer, text.strip(), kind="staff")
 
     # --- Folgetermine (läuft alle 5 Minuten) ------------------------------
+    def run_due_messages(self) -> dict[str, int]:
+        """Läuft alle 5 Min.: Erinnerungen 24 h vorher und Bitten um eine Google-Bewertung."""
+        stats: dict[str, int] = {}
+        for salon in self.db.list_salons():
+            if not salon["active"]:
+                continue
+            tenant = self.get(salon["id"])
+            jobs = [("reminder", tenant.booking.due_reminders, tenant.booking.send_reminder),
+                    ("review", tenant.booking.due_reviews, tenant.booking.send_review_request)]
+            for name, due, send in jobs:
+                try:
+                    items = due()
+                except Exception:  # noqa: BLE001
+                    log.exception("%s: Suche fehlgeschlagen", name)
+                    continue
+                for b in items:
+                    try:
+                        ok = send(b)
+                    except Exception:  # noqa: BLE001
+                        log.exception("%s für Termin %s fehlgeschlagen", name, b["id"])
+                        ok = False
+                    key = f"{name}_{'sent' if ok else 'failed'}"
+                    stats[key] = stats.get(key, 0) + 1
+        return stats
+
     def run_due_followups(self) -> dict[str, int]:
         stats: dict[str, int] = {}
         now = self.now()

@@ -44,6 +44,21 @@
 
 <p class="hint">Работното време, почивките и неработните дни се редактират в <a href="/admin/hours">Работно време</a>.</p>
 
+<div class="card" id="online">
+  <h2>Онлайн записване, напомняне и отзиви</h2>
+  <label class="tg"><input type="checkbox" name="online_booking" value="1" {{ 'checked' if s.get('online_booking', true) }}> Онлайн страница за записване е включена{% if base_url %} – <a href="{{ base_url }}/b/{{ salon.slug }}" target="_blank" rel="noopener">{{ base_url }}/b/{{ salon.slug }}</a>{% endif %}</label>
+  <label class="tg"><input type="checkbox" name="reminder_enabled" value="1" {{ 'checked' if s.get('reminder_enabled', true) }}> Напомняне преди часа с бутони „Ще дойда“ и „Откажи“</label>
+  <div class="row">
+    <div><label for="rem_h">Колко часа преди</label><select id="rem_h" name="reminder_hours">{% for h in [12, 24, 48] %}<option value="{{ h }}" {{ 'selected' if (s.reminder_hours or 24) == h }}>{{ h }} часа</option>{% endfor %}</select></div>
+    <div><label class="tg" style="margin-top:34px"><input type="checkbox" name="reminder_sms" value="1" {{ 'checked' if s.get('reminder_sms', true) }}> и по SMS (ако има телефон)</label></div>
+  </div>
+  <label class="tg"><input type="checkbox" name="review_enabled" value="1" {{ 'checked' if s.get('review_enabled', true) }}> След посещението помоли за отзив в Google (най-много веднъж на 3 месеца на клиентка)</label>
+  <label for="review_url">Линк към отзивите в Google</label>
+  <input id="review_url" type="url" name="review_url" value="{{ s.review_url or '' }}" placeholder="https://g.page/r/…/review">
+  <p class="hint">Google Business Profile → „Поискайте отзиви“ / „Ask for reviews“ → копирайте линка. Без линк не се изпраща нищо.</p>
+</div>
+<style>.tg{display:flex;gap:10px;align-items:center;font-weight:500;margin:10px 0}.tg input{width:18px;height:18px;flex:none}</style>
+
 <div class="card">
   <h2>Записване</h2>
   <div class="row">

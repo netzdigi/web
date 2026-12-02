@@ -17,7 +17,7 @@ from .slots import WEEKDAY_KEYS, WEEKDAYS_BG, WEEKDAYS_BG_SHORT, format_dt_bg
 router = APIRouter(prefix="/admin")
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
-CHANNEL_LABELS = {"facebook": "Facebook", "instagram": "Instagram", "test": "Тест", "phone": "Телефон", "email": "Имейл"}
+CHANNEL_LABELS = {"facebook": "Facebook", "instagram": "Instagram", "web": "Онлайн", "test": "Тест", "phone": "Телефон", "email": "Имейл"}
 STATUS_LABELS = {"confirmation": "потвърждение", "followup": "следващ час", "notification": "известие",
                  "cancellation": "отказ",
                  "reply": "отговор", "staff": "отговор от салона"}
@@ -411,7 +411,8 @@ def calendar_page(request: Request, start: str = "", staff: str = "all"):
         kind = "ext" if src == "external" else "block" if src == "block" else "ai" if (e.id in by_event and by_event[e.id]["source"] == "ai") or src == "salon-agent" else "manual"
         cells.append({"id": e.id, "day": day, "top": round(top, 2), "height": round(height, 2), "title": e.summary,
                       "time": f"{ls:%H:%M}–{le:%H:%M}", "staff": names.get(sid_, ""), "color": colors.get(sid_, "#0a0a0a"),
-                      "kind": kind, "cid": (by_event.get(e.id) or {}).get("customer_id") or ""})
+                      "kind": kind, "cid": (by_event.get(e.id) or {}).get("customer_id") or "",
+                      "ok": bool((by_event.get(e.id) or {}).get("confirmed_at"))})
     for d in range(7):  # überlappende Termine nebeneinander
         group, g_end = [], -1.0
 
@@ -438,7 +439,8 @@ def calendar_page(request: Request, start: str = "", staff: str = "all"):
     days = [{"date": monday + timedelta(days=i), "label": f"{WEEKDAYS_BG[i][:3]} {(monday + timedelta(days=i)).day}",
              "today": monday + timedelta(days=i) == tenant.booking.now().astimezone(tz).date(),
              "closed": not hours.get(WEEKDAY_KEYS[i])} for i in range(7)]
-    return render(request, "calendar.html", "calendar", cells=cells, days=days, first=first, last=last,
+    waitlist = _db(request).waitlist_upcoming(sid, tenant.booking.now().astimezone(tz).date().isoformat())
+    return render(request, "calendar.html", "calendar", waitlist=waitlist, cells=cells, days=days, first=first, last=last,
                   monday=monday, prev=(monday - timedelta(days=7)).isoformat(), next=(monday + timedelta(days=7)).isoformat(),
                   team=team, colors=colors, staff=staff, error=error,
                   has_ext=any(c["kind"] == "ext" for c in cells),
@@ -540,6 +542,20 @@ async def calendar_remove(request: Request):
                     member = m
         tenant.booking.staff_calendar(member).delete_event(event_id)
         flash(request, "Изтрито.")
+    return _redirect(_back(form))
+
+
+@router.post("/calendar/waitlist/remove")
+async def waitlist_remove(request: Request):
+    form = await form_checked(request)
+    _, sid = ctx(request)
+    try:
+        wid = int(form.get("id", 0))
+    except ValueError:
+        wid = 0
+    if _db(request).get_waitlist(wid, sid):
+        _db(request).update_waitlist(wid, sid, "removed")
+        flash(request, "Премахнато от листа на чакащите.")
     return _redirect(_back(form))
 
 
@@ -787,7 +803,8 @@ HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 @router.get("/settings", response_class=HTMLResponse)
 def settings_page(request: Request):
     ctx(request)
-    return render(request, "settings.html", "settings", weekdays=list(zip(WEEKDAY_KEYS, WEEKDAYS_BG)))
+    return render(request, "settings.html", "settings", weekdays=list(zip(WEEKDAY_KEYS, WEEKDAYS_BG)),
+                  base_url=request.app.state.settings.base_url)
 
 
 @router.post("/settings")
@@ -810,6 +827,16 @@ async def settings_save(request: Request):
     s["followup_days_max"] = max(s["followup_days_min"], _int(form, "followup_days_max", 30, 1, 120))
     s["followup_send_hour"] = _int(form, "followup_send_hour", 19, 8, 21)
     s["confirm_channels"] = {k: form.get(f"confirm_{k}") == "1" for k in ("sms", "email")}
+    s["online_booking"] = form.get("online_booking") == "1"
+    s["reminder_enabled"] = form.get("reminder_enabled") == "1"
+    s["reminder_sms"] = form.get("reminder_sms") == "1"
+    s["reminder_hours"] = _int(form, "reminder_hours", 24, 2, 72)
+    s["review_enabled"] = form.get("review_enabled") == "1"
+    review = str(form.get("review_url", "")).strip()[:300]
+    if review and not review.startswith("https://"):
+        errors.append("Линкът за отзиви трябва да започва с https://")
+        review = s.get("review_url", "")
+    s["review_url"] = review
     name = str(form.get("name", "")).strip() or salon["name"]
     db.update_salon_settings(sid, s, name=name)
     flash(request, "Запазено." if not errors else "Запазено с грешки: " + "; ".join(errors),
@@ -1030,7 +1057,8 @@ def channels_page(request: Request):
               "short": _short_url(l["url"]), "staff_name": next((m["name"] for m in team if m["id"] == l.get("staff_id")), "")}
              for l in salon["channels"].get("ext_calendars", []) or []]
     feeds = [(label, url, "webcal://" + url.split("://", 1)[1]) for label, url in feeds]
-    return render(request, "channels.html", "channels", feeds=feeds, links=links, team=team,
+    booking_url = f"{base}/b/{salon['slug']}" if base else ""
+    return render(request, "channels.html", "channels", feeds=feeds, links=links, team=team, booking_url=booking_url,
                   meta_webhook=f"{base}/webhook/meta", oauth=_oauth(request),
                   deliveries=_db(request).deliveries(sid))
 

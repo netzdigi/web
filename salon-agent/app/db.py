@@ -132,6 +132,20 @@ CREATE TABLE IF NOT EXISTS salon_logos (
     png BLOB NOT NULL,
     updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS waitlist (
+    id INTEGER PRIMARY KEY,
+    salon_id INTEGER NOT NULL REFERENCES salons(id),
+    service TEXT NOT NULL,
+    staff_id TEXT NOT NULL DEFAULT '',
+    day TEXT NOT NULL,
+    name TEXT NOT NULL,
+    phone TEXT NOT NULL DEFAULT '',
+    email TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'waiting',
+    offered_start TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_waitlist_day ON waitlist (salon_id, day, status);
 CREATE TABLE IF NOT EXISTS leads (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
@@ -220,6 +234,9 @@ class Database:
             self.conn.execute("ALTER TABLE bookings ADD COLUMN staff TEXT NOT NULL DEFAULT ''")
         if "cancel_reason" not in bcols:
             self.conn.execute("ALTER TABLE bookings ADD COLUMN cancel_reason TEXT NOT NULL DEFAULT ''")
+        for col in ("reminder_sent_at", "confirmed_at", "review_sent_at"):
+            if col not in bcols:
+                self.conn.execute(f"ALTER TABLE bookings ADD COLUMN {col} TEXT")
         ucols = {r[1] for r in self.conn.execute("PRAGMA table_info(users)").fetchall()}
         if "name" not in ucols:
             self.conn.execute("ALTER TABLE users ADD COLUMN name TEXT NOT NULL DEFAULT ''")
@@ -517,10 +534,11 @@ class Database:
 
     # --- Buchungen ---------------------------------------------------------
     def add_booking(self, salon_id: int, customer_id: int | None, service: str, start: datetime,
-                    end: datetime, event_id: str | None, source: str = "ai", staff: str = "") -> int:
+                    end: datetime, event_id: str | None, source: str = "ai", staff: str = "",
+                    created: datetime | None = None) -> int:
         cur = self.execute(
             "INSERT INTO bookings (salon_id, customer_id, service, start, end, event_id, source, staff, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (salon_id, customer_id, service, iso(start), iso(end), event_id, source, staff, iso(utcnow())),
+            (salon_id, customer_id, service, iso(start), iso(end), event_id, source, staff, iso(created or utcnow())),
         )
         return cur.lastrowid
 
@@ -537,6 +555,47 @@ class Database:
     def booking_by_event(self, salon_id: int, event_id: str) -> dict | None:
         return self.one("SELECT * FROM bookings WHERE salon_id = ? AND event_id = ? ORDER BY id DESC LIMIT 1",
                         (salon_id, event_id))
+
+    def bookings_between(self, salon_id: int, start: datetime, end: datetime) -> list[dict]:
+        """Gebuchte Termine, deren Beginn grob im Zeitraum liegt (genaue Prüfung macht der Aufrufer)."""
+        return self.all("SELECT * FROM bookings WHERE salon_id = ? AND status = 'booked' AND start >= ? AND start <= ?",
+                        (salon_id, start.date().isoformat(), (end + timedelta(days=1)).date().isoformat()))
+
+    def mark_booking(self, booking_id: int, salon_id: int, field: str, at: datetime | None = None) -> None:
+        if field not in ("reminder_sent_at", "confirmed_at", "review_sent_at"):
+            raise ValueError(field)
+        self.execute(f"UPDATE bookings SET {field} = ? WHERE id = ? AND salon_id = ?",
+                     (iso(at or utcnow()), booking_id, salon_id))
+
+    def last_review_request(self, salon_id: int, customer_id: int) -> str | None:
+        row = self.one("SELECT MAX(review_sent_at) AS t FROM bookings WHERE salon_id = ? AND customer_id = ?",
+                       (salon_id, customer_id))
+        return row["t"] if row else None
+
+    # --- Warteliste ------------------------------------------------------------
+    def add_waitlist(self, salon_id: int, service: str, staff_id: str, day: str, name: str, phone: str,
+                     email: str) -> int:
+        return self.execute(
+            "INSERT INTO waitlist (salon_id, service, staff_id, day, name, phone, email, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (salon_id, service, staff_id, day, name, phone, email, iso(utcnow()))).lastrowid
+
+    def waiting_for_day(self, salon_id: int, day: str) -> list[dict]:
+        return self.all("SELECT * FROM waitlist WHERE salon_id = ? AND day = ? AND status IN ('waiting', 'offered') "
+                        "ORDER BY id", (salon_id, day))
+
+    def waitlist_upcoming(self, salon_id: int, from_day: str) -> list[dict]:
+        return self.all("SELECT * FROM waitlist WHERE salon_id = ? AND day >= ? AND status IN ('waiting', 'offered') "
+                        "ORDER BY day, id", (salon_id, from_day))
+
+    def get_waitlist(self, wid: int, salon_id: int) -> dict | None:
+        return self.one("SELECT * FROM waitlist WHERE id = ? AND salon_id = ?", (wid, salon_id))
+
+    def update_waitlist(self, wid: int, salon_id: int, status: str, offered_start: str | None = None) -> None:
+        if offered_start is None:
+            self.execute("UPDATE waitlist SET status = ? WHERE id = ? AND salon_id = ?", (status, wid, salon_id))
+        else:
+            self.execute("UPDATE waitlist SET status = ?, offered_start = ? WHERE id = ? AND salon_id = ?",
+                         (status, offered_start, wid, salon_id))
 
     def get_booking(self, booking_id: int, salon_id: int) -> dict | None:
         return self.one("SELECT * FROM bookings WHERE id = ? AND salon_id = ?", (booking_id, salon_id))

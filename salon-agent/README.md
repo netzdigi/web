@@ -42,6 +42,8 @@ genau einem Studio, und jede Admin-Abfrage filtert nach dem Studio der eingelogg
 |---|---|
 | **Начало** (Übersicht) | Einrichtungs-Checkliste, Zahlen der letzten 30 Tage, heutige Termine, offene Übergaben |
 | **Календар** | Eingebauter Wochenkalender: neue Termine, verschieben (Kundin wird informiert), absagen, Zeit blockieren, Filter pro Mitarbeiterin. Termine der KI landen automatisch hier. iCal-Abo-Link fürs Handy/Outlook unter „Интеграции“. Umgekehrt: iPhone-/iCloud-Kalender per Link einbinden („Публичен календар“) – diese Zeiten vergibt die KI nicht (nur lesen, Hintergrund-Sync alle 5 Min.; Abo aufs iPhone per Antippen oder per E-Mail-Link) |
+| **Онлайн записване** | Öffentliche Buchungsseite pro Salon `/b/<kurzname>`: Leistung → Mitarbeiterin → Tag → freie Uhrzeit → Name/Telefon/E-Mail. Warteliste, wenn ein Tag voll ist (bei Absage bekommen Wartende sofort ein Angebot). Link unter „Интеграции“ |
+| **Erinnerung & Bewertungen** | Erinnerung 12/24/48 h vorher (E-Mail + SMS) mit „Ще дойда ✓“ / „Откажи“; nach dem Besuch Bitte um Google-Bewertung (Link in „Настройки“, max. alle 3 Monate pro Kundin) |
 | **Клиенти** | Liste mit letztem Besuch, Leistung, nächstem Termin; Telefonnummer antippen = anrufen. Klick öffnet die Kundenkarte (Historie, Absagen mit Grund, Lieblingsleistung, Daten bearbeiten) |
 | **Часове** (Termine) | Termine aus Google Calendar für 1/7/14/30 Tage, markiert ob von der KI oder von Hand |
 | **Разговори** (Chats) | Alle Unterhaltungen; Filter „wartet auf Sie“. Im Chat: selbst antworten, KI pausieren/aktivieren, Übergabe als erledigt markieren |

@@ -229,6 +229,68 @@ def cancelled_mail(salon: dict, customer: dict, service_name: str, start: dateti
     return Mail(f"Отказан час – {service_name}, {start.day} {MONTHS_BG[start.month - 1]} в {start:%H:%M}", text, body, "")
 
 
+def reminder_mail(salon: dict, customer: dict, service_name: str, start: datetime, end: datetime,
+                  confirm_url: str = "", cancel_url: str = "", staff: str = "", logo_url: str = "") -> Mail:
+    name, address, phone = _salon_bits(salon)
+    first = (customer.get("name") or "").split(" ")[0]
+    when = f"{WEEKDAYS_BG[start.weekday()]}, {start.day} {MONTHS_BG[start.month - 1]}, {start:%H:%M}"
+    text = "\n".join(filter(None, [
+        f"Здравейте{', ' + first if first else ''}!", "",
+        f"Напомняме ви за часа утре: {service_name}, {when}" + (f" при {staff}" if staff else "") + ".",
+        f"Адрес: {address}" if address else "",
+        (f"Ще дойда: {confirm_url}" if confirm_url else ""),
+        (f"Не мога да дойда (отказ): {cancel_url}" if cancel_url else ""),
+        f"Телефон: {phone}" if phone else "", "", f"До скоро!\n{name}"]))
+    buttons = []
+    if confirm_url:
+        buttons.append(_btn("✓ Ще дойда", confirm_url, True))
+    if address:
+        buttons.append(_btn("Как да стигна", f"https://www.google.com/maps/search/?api=1&query={quote_plus(address)}"))
+    if cancel_url:
+        buttons.append(_btn("Не мога да дойда", cancel_url))
+    body = customer_mail_html(
+        name, status="⏰ Напомняне", status_tone="info", title="Очакваме ви утре",
+        intro=f"Здравейте{', ' + first if first else ''}! Напомняме ви за часа ви.", when=start, end=end,
+        service=service_name, rows=[("При", staff), ("Адрес", address), ("Телефон", phone)], buttons=buttons,
+        note="Моля, потвърдете с „Ще дойда“ – така пазим часа за вас. Ако не можете, откажете, за да го дадем на друга клиентка.",
+        address=address, phone=phone, preheader=f"Утре: {service_name}, {start:%H:%M}", logo_url=logo_url)
+    return Mail(f"Напомняне: утре в {start:%H:%M} – {service_name}, {name}", text, body, "")
+
+
+def review_mail(salon: dict, customer: dict, review_url: str, logo_url: str = "") -> Mail:
+    name, address, phone = _salon_bits(salon)
+    first = (customer.get("name") or "").split(" ")[0]
+    text = (f"Здравейте{', ' + first if first else ''}! Благодарим ви, че бяхте при нас в {name}. "
+            f"Ще ни помогнете много с кратък отзив в Google: {review_url}\nБлагодарим! {name}")
+    body = customer_mail_html(
+        name, status="★ Благодарим ви", status_tone="ok", title="Как ви се стори?",
+        intro=f"Здравейте{', ' + first if first else ''}! Благодарим, че бяхте при нас.",
+        buttons=[_btn("★★★★★ Оставете отзив в Google", review_url, True)],
+        note="Отнема по-малко от минута и помага на други клиентки да ни намерят. Ако нещо не ви е харесало, "
+             "просто отговорете на този имейл – ще го оправим.",
+        address=address, phone=phone, preheader="Ще ни оставите ли кратък отзив?", logo_url=logo_url)
+    return Mail(f"Благодарим ви за посещението – {name}", text, body, "")
+
+
+def waitlist_offer_mail(salon: dict, entry: dict, day: datetime, times: list[str], url: str,
+                        logo_url: str = "") -> Mail:
+    name, address, phone = _salon_bits(salon)
+    first = (entry.get("name") or "").split(" ")[0]
+    day_txt = f"{WEEKDAYS_BG[day.weekday()]}, {day.day} {MONTHS_BG[day.month - 1]}"
+    times_txt = ", ".join(times)
+    text = (f"Здравейте{', ' + first if first else ''}! Освободи се място за {entry['service']} на {day_txt}"
+            + (f" ({times_txt})" if times else "") + f". Запазете бързо – важи за първата, която запише: {url}\n{name}")
+    body = customer_mail_html(
+        name, status="● Освободи се място", status_tone="ok", title="Има свободен час за вас",
+        intro=f"Здравейте{', ' + first if first else ''}! Бяхте в листа на чакащите – вече има свободно място.",
+        when=day.replace(hour=int(times[0][:2]), minute=int(times[0][3:5])) if times else None,
+        service=entry["service"], rows=[("Свободни часове", times_txt)],
+        buttons=[_btn("Запази сега", url, True)],
+        note="Мястото е за първата клиентка, която го запише.", address=address, phone=phone,
+        preheader=f"Свободен час: {day_txt}", logo_url=logo_url)
+    return Mail(f"Освободи се място: {entry['service']}, {day_txt} – {name}", text, body, "")
+
+
 def salon_notification_mail(salon_name: str, headline: str, rows: list[tuple[str, str]], link: str,
                             button: str, *, kind: str = "", when: datetime | None = None, end: datetime | None = None,
                             service: str = "", intro: str = "", logo_url: str = "") -> tuple[str, str]:

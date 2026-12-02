@@ -9,12 +9,14 @@ import threading
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from urllib.parse import quote_plus
 from typing import Callable
 from zoneinfo import ZoneInfo
 
 from .calendar_service import Calendar, busy_intervals
 from .db import Database, parse_iso, utcnow
-from .emails import cancelled_mail, confirmation_mail, moved_mail, salon_notification_mail
+from .emails import (cancelled_mail, confirmation_mail, moved_mail, reminder_mail, review_mail,
+                     salon_notification_mail, waitlist_offer_mail)
 from .messaging import Sender, normalize_phone_bg
 from .slots import (WEEKDAY_KEYS, closed_ranges, find_free_slots, format_dt_bg, is_closed, is_slot_free,
                     within_opening_hours)
@@ -42,6 +44,21 @@ def parse_ical_token(secret: str, token: str) -> tuple[int, str] | None:
     except ValueError:
         return None
     return (salon_id, staff_id) if hmac.compare_digest(ical_token(secret, salon_id, staff_id), token) else None
+
+
+def visit_token(secret: str, salon_id: int, booking_id: int) -> str:
+    """Link „Ще дойда“ aus der Erinnerung."""
+    sig = hmac.new(secret.encode(), f"visit:{salon_id}:{booking_id}".encode(), hashlib.sha256).hexdigest()[:20]
+    return f"{salon_id}-{booking_id}-{sig}"
+
+
+def parse_visit_token(secret: str, token: str) -> tuple[int, int] | None:
+    try:
+        salon_id, booking_id, _ = token.split("-", 2)
+        salon_id, booking_id = int(salon_id), int(booking_id)
+    except ValueError:
+        return None
+    return (salon_id, booking_id) if hmac.compare_digest(visit_token(secret, salon_id, booking_id), token) else None
 
 
 def parse_cancel_token(secret: str, token: str) -> tuple[int, int] | None:
@@ -263,7 +280,8 @@ class BookingService:
                 private["staff_id"] = chosen["id"]
             event_id = self.staff_calendar(chosen).create_event(start, end, summary, description, private=private)
             booking_id = self.db.add_booking(self.salon_id, customer["id"], service["name"],
-                                             start, end, event_id, source, staff=chosen["name"] if chosen else "")
+                                             start, end, event_id, source, staff=chosen["name"] if chosen else "",
+                                             created=now)
 
         self._schedule_followup(customer["id"], booking_id, end)
         self.send_confirmations(customer, service, start, end, booking_id, staff=chosen["name"] if chosen else "")
@@ -378,18 +396,22 @@ class BookingService:
         who = customer.get("name") or name or "Клиентка"
         when = format_dt_bg(start, self.tz)
         channel = ("въведен в панела" if by_salon else
-                   {"facebook": "Facebook", "instagram": "Instagram"}.get(customer.get("channel", ""), customer.get("channel", "")))
+                   {"facebook": "Facebook", "instagram": "Instagram", "web": "онлайн страница"}.get(
+                       customer.get("channel", ""), customer.get("channel", "")))
         monday = (start.date() - timedelta(days=start.weekday())).isoformat()
         self.notify_salon(
             "booking", f"Нов час: {who} · {when}",
             [("Услуга", service["name"]), ("Кога", f"{when} – {end:%H:%M}"),
              ("При", member["name"] if member else ""), ("Клиентка", who), ("Телефон", customer.get("phone", "")),
-             ("Записан", "от асистентката" if not by_salon else "от салона"),
+             ("Записан", "от салона" if by_salon else "онлайн от клиентката" if customer.get("channel") == "web"
+              else "от асистентката"),
              ("Канал", channel if not by_salon else "")],
             link=f"/admin/calendar?start={monday}" if by_salon or not customer.get("id") else f"/admin/chats/{customer['id']}",
             sms=f"Нов час: {who}, {service['name']}, {when}. Салон Асистент",
             when=start, end=end, service=service["name"],
-            intro=("Записахте нов час в календара." if by_salon else "Асистентката записа нов час."),
+            intro=("Записахте нов час в календара." if by_salon else
+                   "Клиентката се записа сама през онлайн страницата." if customer.get("channel") == "web"
+                   else "Асистентката записа нов час."),
         )
 
     def ical_link(self, staff_id: str = "all") -> str:
@@ -442,7 +464,7 @@ class BookingService:
                 self.db.update_customer(c["id"], self.salon_id, **fields)
                 customer_id = c["id"]
             booking_id = self.db.add_booking(self.salon_id, customer_id, service["name"], start, end, event_id,
-                                             "manual", staff=chosen["name"] if chosen else "")
+                                             "manual", staff=chosen["name"] if chosen else "", created=self.now())
         self._notify_salon_new_booking(self.db.get_customer(customer_id, self.salon_id) if customer_id else None,
                                        service, start, end, chosen or None, by_salon=True, name=name)
         sent: dict[str, bool] = {}
@@ -566,6 +588,10 @@ class BookingService:
                 link=f"/admin/chats/{customer['id']}" if customer else "",
                 sms=f"Отказан час: {who}, {b['service']}, {when}. Причина: {reason[:60]}",
             )
+        try:
+            self.offer_waitlist(start.date())
+        except Exception:  # noqa: BLE001 – Warteliste darf die Absage nie blockieren
+            log.exception("Warteliste")
         return BookingResult(True, "Отказан", booking_id, start, member)
 
     def _send_cancel_confirmation(self, customer: dict, service_name: str, when: str, start: datetime) -> None:
@@ -577,6 +603,149 @@ class BookingService:
             mail = cancelled_mail(self.salon, customer, service_name, start, by="customer", logo_url=self.logo_url)
             self._deliver(customer, "email", "cancellation", customer["email"], mail.text, subject=mail.subject,
                           html=mail.html)
+
+    # --- Online-Buchungsseite --------------------------------------------------
+    def booking_page_url(self) -> str:
+        return f"{self.base_url}/b/{self.salon['slug']}" if self.base_url else ""
+
+    def book_online(self, service: dict, start: datetime, member: dict | None, name: str, phone: str,
+                    email: str = "") -> BookingResult:
+        """Buchung über die öffentliche Seite: Kundin anlegen (Kanal „web“) und normal buchen."""
+        key = normalize_phone_bg(phone) or phone or email
+        c = self.db.get_or_create_customer(self.salon_id, "web", key, name)
+        fields = {"phone": phone} if phone else {}
+        if email:
+            fields["email"] = email
+        if name and not c.get("name"):
+            fields["name"] = name
+        self.db.update_customer(c["id"], self.salon_id, **fields)
+        c = self.db.get_customer(c["id"], self.salon_id)
+        if len(self.db.future_bookings(self.salon_id, c["id"], self.now())) >= 3:
+            return BookingResult(False, "Вече имате 3 предстоящи часа. Свържете се със салона за още.")
+        return self.book(c, service, start, source="online", member=member)
+
+    # --- Erinnerung 24 h vorher ---------------------------------------------------
+    def visit_link(self, booking_id: int) -> str:
+        if not (self.base_url and self.link_secret):
+            return ""
+        return f"{self.base_url}/visit/{visit_token(self.link_secret, self.salon_id, booking_id)}"
+
+    def due_reminders(self) -> list[dict]:
+        s = self.settings
+        if not s.get("reminder_enabled", True):
+            return []
+        hours = int(s.get("reminder_hours", 24))
+        now = self.now()
+        out = []
+        for b in self.db.bookings_between(self.salon_id, now, now + timedelta(hours=hours + 1)):
+            if b.get("reminder_sent_at") or not b.get("customer_id"):
+                continue
+            start = parse_iso(b["start"])
+            created = parse_iso(b["created_at"])
+            # nur wenn der Termin im Fenster liegt, nicht gleich beginnt und nicht erst kurzfristig gebucht wurde
+            if now + timedelta(hours=1) < start <= now + timedelta(hours=hours) and created <= start - timedelta(hours=hours):
+                out.append(b)
+        return out
+
+    def send_reminder(self, b: dict) -> bool:
+        customer = self.db.get_customer(b["customer_id"], self.salon_id)
+        self.db.mark_booking(b["id"], self.salon_id, "reminder_sent_at", at=self.now())
+        if not customer:
+            return False
+        start, end = parse_iso(b["start"]).astimezone(self.tz), parse_iso(b["end"]).astimezone(self.tz)
+        sent = False
+        if customer.get("email"):
+            mail = reminder_mail(self.salon, customer, b["service"], start, end, self.visit_link(b["id"]),
+                                 self.cancel_link(b["id"]), b.get("staff", ""), self.logo_url)
+            sent |= self._deliver(customer, "email", "reminder", customer["email"], mail.text, subject=mail.subject,
+                                  html=mail.html)
+        if customer.get("phone") and self.settings.get("reminder_sms", True):
+            link = self.visit_link(b["id"])
+            sent |= self._deliver(customer, "sms", "reminder", customer["phone"],
+                                  f"Напомняне: утре {start:%H:%M} – {b['service']}, {self.settings.get('name', '')}."
+                                  + (f" Потвърди: {link}" if link else ""))
+        return sent
+
+    def confirm_visit(self, booking_id: int) -> dict | None:
+        b = self.db.get_booking(booking_id, self.salon_id)
+        if not b or b["status"] != "booked":
+            return b
+        if not b.get("confirmed_at"):
+            self.db.mark_booking(booking_id, self.salon_id, "confirmed_at", at=self.now())
+            customer = self.db.get_customer(b["customer_id"], self.salon_id) if b.get("customer_id") else None
+            when = format_dt_bg(parse_iso(b["start"]), self.tz)
+            self.db.add_notification(self.salon_id, "confirm", f"Ще дойде: {(customer or {}).get('name') or 'клиентка'} · {when}",
+                                     b["service"], "/admin/calendar")
+        return self.db.get_booking(booking_id, self.salon_id)
+
+    # --- Bitte um Google-Bewertung --------------------------------------------------
+    def due_reviews(self) -> list[dict]:
+        s = self.settings
+        url = (s.get("review_url") or "").strip()
+        if not (url and s.get("review_enabled", True)):
+            return []
+        now = self.now()
+        delay = timedelta(hours=int(s.get("review_delay_hours", 2)))
+        out, seen = [], set()
+        for b in self.db.bookings_between(self.salon_id, now - timedelta(days=2), now):
+            if b.get("review_sent_at") or not b.get("customer_id") or b["customer_id"] in seen:
+                continue
+            if not (parse_iso(b["end"]) + delay <= now <= parse_iso(b["end"]) + timedelta(days=1)):
+                continue
+            last = parse_iso(self.db.last_review_request(self.salon_id, b["customer_id"]))
+            if last and now - last < timedelta(days=90):  # höchstens alle 3 Monate fragen
+                continue
+            seen.add(b["customer_id"])
+            out.append(b)
+        return out
+
+    def send_review_request(self, b: dict) -> bool:
+        customer = self.db.get_customer(b["customer_id"], self.salon_id)
+        self.db.mark_booking(b["id"], self.salon_id, "review_sent_at", at=self.now())
+        url = (self.settings.get("review_url") or "").strip()
+        if not customer or not url:
+            return False
+        if customer.get("email"):
+            mail = review_mail(self.salon, customer, url, self.logo_url)
+            return self._deliver(customer, "email", "review", customer["email"], mail.text, subject=mail.subject,
+                                 html=mail.html)
+        if customer.get("phone") and self.settings.get("review_sms", False):
+            return self._deliver(customer, "sms", "review", customer["phone"],
+                                 f"Благодарим за посещението в {self.settings.get('name', '')}! Отзив: {url}")
+        return False
+
+    # --- Warteliste -------------------------------------------------------------
+    def join_waitlist(self, service: dict, member: dict | None, day, name: str, phone: str, email: str) -> int:
+        return self.db.add_waitlist(self.salon_id, service["name"], member["id"] if member else "", day.isoformat(),
+                                    name, phone, email)
+
+    def offer_waitlist(self, day) -> int:
+        """Nach einer Absage: alle Wartenden für diesen Tag informieren, wenn für ihre Leistung etwas frei ist."""
+        n = 0
+        for w in self.db.waiting_for_day(self.salon_id, day.isoformat()):
+            service = self.find_service(w["service"])
+            member = next((m for m in self.staff if m["id"] == w["staff_id"]), None) if w["staff_id"] else None
+            if not service:
+                continue
+            slots = self.free_slots(service, day, day, limit=4, max_per_day=4, member=member)
+            if not slots:
+                continue
+            times = [f"{t.astimezone(self.tz):%H:%M}" for t in slots]
+            url = (f"{self.booking_page_url()}?service={quote_plus(service['name'])}&date={day.isoformat()}"
+                   + (f"&staff={member['id']}" if member else ""))
+            when = datetime(day.year, day.month, day.day, tzinfo=self.tz)
+            ok = False
+            if w.get("email"):
+                mail = waitlist_offer_mail(self.salon, w, when, times, url, self.logo_url)
+                ok |= self._deliver(None, "email", "waitlist", w["email"], mail.text, subject=mail.subject, html=mail.html)
+            if w.get("phone") and self.channels.get("sms_sender"):
+                ok |= self._deliver(None, "sms", "waitlist", w["phone"],
+                                    f"Освободи се час за {service['name']} на {day:%d.%m} ({', '.join(times)}). "
+                                    f"Запазете: {url} – {self.settings.get('name', '')}")
+            if ok:
+                self.db.update_waitlist(w["id"], self.salon_id, "offered", slots[0].isoformat())
+                n += 1
+        return n
 
     # --- Folgetermine -------------------------------------------------------
     def _offer_channel(self, customer: dict) -> str | None:
