@@ -37,6 +37,10 @@ services:
         sync: false
       - key: ANTHROPIC_API_KEY # damit die Assistentin antwortet
         sync: false
+      - key: GOOGLE_CLIENT_ID  # „Свържи с Google“ (Google Cloud → OAuth-Client)
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
       - key: META_APP_ID       # später aus der Meta-App
         sync: false
       - key: META_APP_SECRET

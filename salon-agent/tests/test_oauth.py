@@ -126,3 +126,28 @@ def test_oauth_calendar_is_used_when_connected(registry, db, salon_id, settings)
     db.update_salon_channels(salon_id, {"calendar_id": "work@x"}, {"google_refresh_token": "rt"})
     cal = registry._default_calendar(db.get_salon(salon_id))
     assert isinstance(cal, GoogleCalendar) and cal.calendar_id == "work@x" and cal.service_email == ""
+
+
+def test_google_button_shows_setup_until_configured(db, settings, sender, llm, calendars, clock, salon_id):
+    db.create_user("owner@bella.bg", PW, "salon", salon_id)
+    db.create_user("root@platform.bg", PW, "superadmin", salon_ids=[salon_id])
+
+    def page_for(email):
+        app = create_app(settings, db=db, sender=sender, llm=llm, start_scheduler=False, now=clock,
+                         calendar_factory=lambda s: calendars.setdefault(s["id"], MemoryCalendar()))
+        with TestClient(app) as c:
+            token = re.search(r'name="csrf" value="([^"]+)"', c.get("/admin/login").text).group(1)
+            c.post("/admin/login", data={"csrf": token, "email": email, "password": PW})
+            if email.startswith("root"):
+                c.post(f"/admin/salons/{salon_id}/enter", data={"csrf": re.search(r'name="csrf" value="([^"]+)"', c.get("/admin/salons").text).group(1)})
+            return c.get("/admin/channels").text
+
+    settings.google_client_id = settings.google_client_secret = ""
+    salon_page = page_for("owner@bella.bg")
+    assert 'class="gbtn" disabled' in salon_page and "ще бъде включен скоро" in salon_page
+    assert "service account" not in salon_page and "GOOGLE_CLIENT_ID" not in salon_page
+    root_page = page_for("root@platform.bg")
+    assert "https://test.example/admin/oauth/google/callback" in root_page and "GOOGLE_CLIENT_ID" in root_page
+    settings.google_client_id, settings.google_client_secret = "gid", "gsecret"
+    ready = page_for("owner@bella.bg")
+    assert 'form="f-gstart" class="gbtn"' in ready and "disabled" not in ready.split("Google Calendar</h2>")[1].split("</section>")[0]
