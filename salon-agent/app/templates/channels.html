@@ -68,6 +68,14 @@
       <div><h2>Google Calendar</h2><p>Свободни часове и записване</p></div>
       {% if not internal %}<span class="tag ok">свързан</span>{% else %}<span class="tag">по желание</span>{% endif %}</header>
     {% if not internal %}<p class="st">Календар: <b>{{ ch.calendar_name or ch.calendar_id }}</b>{% if ch.calendar_via == 'oauth' %} · чрез Google акаунт{% endif %}</p>{% endif %}
+    {% if sc.google_refresh_token %}
+      {% if 'gmail.send' in (ch.google_scopes or '') %}
+      <p class="st gmail-ok">✓ Потвържденията до клиентките се изпращат от вашия Gmail{% if ch.google_email %}: <b>{{ ch.google_email }}</b>{% endif %}</p>
+      {% else %}
+      <p class="st gmail-no">Имейлите още не се изпращат от вашия Gmail. Натиснете „Свържи отново“ и разрешете „Изпращане на имейли“.</p>
+      <div class="acts"><button form="f-gstart" class="gbtn">Свържи отново с Google</button></div>
+      {% endif %}
+    {% endif %}
     <div class="acts">
       {% if sc.google_refresh_token %}
         <a class="btn-s" href="/admin/channels/google">Смени календара</a>
@@ -85,7 +93,7 @@
         <b>Вход с Google още не е включен за платформата</b>
         <ol>
           <li>console.cloud.google.com → нов проект → включете <b>Google Calendar API</b>.</li>
-          <li><b>OAuth consent screen</b>: тип „External“, обхвати <code>calendar.events</code> и <code>calendar.calendarlist.readonly</code>.</li>
+          <li>Включете и <b>Gmail API</b>. <b>OAuth consent screen</b>: тип „External“, обхвати <code>calendar.events</code>, <code>calendar.calendarlist.readonly</code> и <code>gmail.send</code>.</li>
           <li><b>Credentials → OAuth client ID</b> → „Web application“ с адрес за пренасочване:
             <span class="copyline"><code id="g-redir">{{ oauth.google_redirect }}</code><button type="button" class="link" onclick="navigator.clipboard.writeText(document.getElementById('g-redir').textContent);this.textContent='Копирано'">Копирай</button></span></li>
           <li>В Render → Environment: <code>GOOGLE_CLIENT_ID</code> и <code>GOOGLE_CLIENT_SECRET</code> → Save. След рестарта бутонът се включва.</li>
@@ -196,6 +204,7 @@
 .lnk{display:flex;justify-content:space-between;gap:10px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px}.lnk small{display:block;color:var(--muted);font-size:12px}.lnk .bad{color:#b00020}.lnk form{margin:0}
 .sub{font-size:15px;margin:14px 0 4px}.feed{display:flex;gap:10px;align-items:center;flex-wrap:wrap;border:1px solid var(--line);border-radius:12px;padding:8px 12px;margin-bottom:8px}.feed span{flex:1;font-weight:600}.send{display:flex;gap:8px;flex-wrap:wrap;margin:4px 0}.send select{width:auto}
 .gbtn{display:inline-flex;align-items:center;gap:10px;background:#fff;color:#1f1f1f;border-color:#fff}.gbtn svg{width:18px;height:18px}.gbtn:disabled{opacity:.45;cursor:not-allowed;transform:none;box-shadow:none}
+.gmail-ok{color:var(--ok)}.gmail-no{color:var(--warn)}
 .gsetup{border:1px dashed rgba(215,242,92,.35);border-radius:14px;padding:12px 14px;font-size:13.5px;margin-top:6px}.gsetup ol{margin:8px 0 0;padding-left:18px;line-height:1.7;color:var(--muted)}.gsetup b{color:var(--ink)}.gsetup code{background:rgba(255,255,255,.07);padding:1px 6px;border-radius:6px;font-size:12px;color:var(--ink);word-break:break-all}.copyline{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:4px}
 .steps{margin:8px 0 12px;padding-left:20px;line-height:1.6}
 .copy{display:flex;gap:8px;margin-bottom:8px}.copy input{flex:1;min-width:0;font-size:13px}

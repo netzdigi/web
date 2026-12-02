@@ -11,6 +11,8 @@ from app.main import create_app
 from conftest import make_salon
 
 PW = "test-passwort-1"
+# Kopf.Inhalt.Signatur – nur der Inhalt wird gelesen
+ID_TOKEN = "x." + __import__("base64").urlsafe_b64encode(b'{"email":"studio.bella@gmail.com"}').decode().rstrip("=") + ".sig"
 
 
 def provider(request: httpx.Request) -> httpx.Response:
@@ -19,7 +21,9 @@ def provider(request: httpx.Request) -> httpx.Response:
         body = parse_qs(request.content.decode())
         if body["grant_type"] == ["authorization_code"]:
             assert body["code"] == ["good-code"]
-            return httpx.Response(200, json={"access_token": "at", "refresh_token": "rt-123"})
+            return httpx.Response(200, json={"access_token": "at", "refresh_token": "rt-123", "id_token": ID_TOKEN,
+                                             "scope": "openid https://www.googleapis.com/auth/calendar.events "
+                                                      "https://www.googleapis.com/auth/gmail.send"})
         return httpx.Response(200, json={"access_token": "at2"})
     if "calendarList" in url:
         assert request.headers["Authorization"] == "Bearer at2"
@@ -67,6 +71,9 @@ def test_google_connect_flow(client, db, salon_id):
     r = client.get(f"/admin/oauth/google/callback?code=good-code&state={state}", follow_redirects=False)
     assert r.headers["location"] == "/admin/channels/google"
     assert db.get_salon(salon_id)["secrets"]["google_refresh_token"] == "rt-123"
+    ch = db.get_salon(salon_id)["channels"]
+    assert "gmail.send" in ch["google_scopes"] and ch["google_email"] == "studio.bella@gmail.com"
+    assert "scope=openid+email" in url and "gmail.send" in url
     page = client.get("/admin/channels/google").text
     assert page.index('value="me@gmail.com"') < page.index('value="work@group.calendar.google.com"')  # Hauptkalender zuerst
     page = client.post("/admin/channels/google", data={"csrf": client.csrf,
@@ -151,3 +158,46 @@ def test_google_button_shows_setup_until_configured(db, settings, sender, llm, c
     settings.google_client_id, settings.google_client_secret = "gid", "gsecret"
     ready = page_for("owner@bella.bg")
     assert 'form="f-gstart" class="gbtn"' in ready and "disabled" not in ready.split("Google Calendar</h2>")[1].split("</section>")[0]
+
+
+def test_confirmation_goes_out_via_salon_gmail_with_fallback(db, settings, sender, llm, calendars, clock, salon_id):
+    import base64
+    import email
+
+    from app.oauth import OAuth
+    from app.tenants import Registry
+    from conftest import local
+
+    sent, fail = [], {"on": False}
+
+    def google(request: httpx.Request) -> httpx.Response:
+        if str(request.url).startswith("https://oauth2.googleapis.com/token"):
+            return httpx.Response(200, json={"access_token": "gm-at"})
+        if "gmail.googleapis.com" in str(request.url):
+            if fail["on"]:
+                return httpx.Response(401, json={"error": {"message": "invalid_grant"}})
+            assert request.headers["Authorization"] == "Bearer gm-at"
+            sent.append(email.message_from_bytes(base64.urlsafe_b64decode(__import__("json").loads(request.content)["raw"])))
+            return httpx.Response(200, json={"id": "m1"})
+        return httpx.Response(404)
+
+    settings.google_client_id, settings.google_client_secret = "gid", "gsecret"
+    db.update_salon_channels(salon_id, {"google_scopes": "https://www.googleapis.com/auth/gmail.send",
+                                        "google_email": "studio.bella@gmail.com"}, {"google_refresh_token": "rt-1"})
+    reg = Registry(db, settings, sender, llm, calendar_factory=lambda s: calendars.setdefault(s["id"], MemoryCalendar()),
+                   now=clock)
+    reg.oauth = OAuth(settings, httpx.Client(transport=httpx.MockTransport(google)))
+    b = reg.get(salon_id).booking
+    r = b.salon_create(b.find_service("Педикюр"), local(2026, 12, 9, 16, 45), None, "Ива", email="iva@abv.bg")
+    assert r.ok and r.sent["email"] is True
+    assert len(sent) == 1 and not [m for m in sender.sent if m["channel"] == "email"]
+    m = sent[0]
+    assert m["To"] == "iva@abv.bg" and "studio.bella@gmail.com" in m["From"]
+    assert any(p.get_filename() == "chas.ics" for p in m.walk())
+    # Gmail scheitert (Zugriff entzogen) -> normaler Versand übernimmt
+    fail["on"] = True
+    r = b.salon_create(b.find_service("Педикюр"), local(2026, 12, 10, 10), None, "Ана", email="ana@abv.bg")
+    assert r.sent["email"] is True and [m for m in sender.sent if m["channel"] == "email" and m["to"] == "ana@abv.bg"]
+    # ohne Gmail-Recht: kein Gmail-Versuch
+    db.update_salon_channels(salon_id, {"google_scopes": "https://www.googleapis.com/auth/calendar.events"}, {})
+    assert reg.get(salon_id).booking.gmail is None

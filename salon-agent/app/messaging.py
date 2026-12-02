@@ -88,6 +88,26 @@ class RecordingSender:
         return [m for m in self.sent if m["channel"] == channel]
 
 
+def build_email(sender: str, to: str, subject: str, text: str, html: str | None = None, ics: str | None = None,
+                reply_to: str | None = None, from_name: str | None = None) -> EmailMessage:
+    """E-Mail mit Text, HTML und optionaler Kalenderdatei (für SMTP und Gmail gleich)."""
+    msg = EmailMessage()
+    if from_name:  # Absendername = Name des Studios
+        sender = formataddr((from_name, parseaddr(sender)[1])) if sender else from_name
+    if sender:
+        msg["From"] = sender
+    msg["To"] = to
+    msg["Subject"] = subject
+    if reply_to:
+        msg["Reply-To"] = reply_to
+    msg.set_content(text)
+    if html:
+        msg.add_alternative(html, subtype="html")
+    if ics:
+        msg.add_attachment(ics.encode("utf-8"), maintype="text", subtype="calendar", filename="chas.ics")
+    return msg
+
+
 class RealSender:
     def __init__(self, settings: Settings):
         self.s = settings
@@ -181,20 +201,8 @@ class RealSender:
     def send_email(self, to, subject, text, html=None, ics=None, reply_to=None, from_name=None):
         if not (self.s.smtp_host and to):
             return False, "имейл не е настроен"
-        msg = EmailMessage()
-        sender = self.s.smtp_from or self.s.smtp_user
-        if from_name:  # Absendername = Name des Studios, Adresse bleibt die der Plattform
-            sender = formataddr((from_name, parseaddr(sender)[1]))
-        msg["From"] = sender
-        msg["To"] = to
-        msg["Subject"] = subject
-        if reply_to:
-            msg["Reply-To"] = reply_to
-        msg.set_content(text)
-        if html:
-            msg.add_alternative(html, subtype="html")
-        if ics:
-            msg.add_attachment(ics.encode("utf-8"), maintype="text", subtype="calendar", filename="chas.ics")
+        # Absendername = Name des Studios, Adresse bleibt die der Plattform
+        msg = build_email(self.s.smtp_from or self.s.smtp_user, to, subject, text, html, ics, reply_to, from_name)
         try:
             with smtplib.SMTP(self.s.smtp_host, self.s.smtp_port, timeout=15) as smtp:
                 smtp.starttls()

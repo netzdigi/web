@@ -70,7 +70,7 @@ class BookingService:
     def __init__(self, db: Database, salon: dict, calendar: Calendar, sender: Sender,
                  now: Callable[[], datetime] = utcnow, base_url: str = "",
                  calendar_resolver: Callable[[str], Calendar] | None = None, link_secret: str = "",
-                 external: Callable[[datetime, datetime], list] | None = None):
+                 external: Callable[[datetime, datetime], list] | None = None, gmail: Callable | None = None):
         self.db = db
         self.salon = salon
         self.salon_id = salon["id"]
@@ -86,6 +86,7 @@ class BookingService:
         self.link_secret = link_secret
         # Termine aus eingebundenen Kalendern (iPhone/iCloud-Link …), nur lesen
         self._external = external or (lambda start, end: [])
+        self.gmail = gmail  # E-Mails über das Gmail des Salons (sonst über den Plattform-Versand)
 
     # --- Leistungen ---------------------------------------------------------
     @property
@@ -321,10 +322,15 @@ class BookingService:
             else:
                 ok, err = self.sender.send_sms(sender_name, recipient, text)
         elif channel == "email":
-            ok, err = self.sender.send_email(
-                recipient, subject or self.settings.get("name", ""), text, html=html, ics=ics,
-                reply_to=self.channels.get("notify_email") or None,
-                from_name=self.settings.get("name") or self.salon["name"])
+            args = dict(to=recipient, subject=subject or self.settings.get("name", ""), text=text, html=html, ics=ics,
+                        reply_to=self.channels.get("notify_email") or None,
+                        from_name=self.settings.get("name") or self.salon["name"])
+            ok, err = self.gmail(**args) if self.gmail else (False, "")
+            if not ok:  # ohne Gmail oder wenn Gmail scheitert: Plattform-Versand (SMTP)
+                gerr = err
+                ok, err = self.sender.send_email(**args)
+                if not ok and gerr:
+                    err = f"{gerr}; {err}"
         else:
             ok, err = False, f"непознат канал {channel}"
         self.db.log_delivery(self.salon_id, customer["id"] if customer else None, channel, kind,

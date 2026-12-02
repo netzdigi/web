@@ -1103,11 +1103,13 @@ def google_callback(request: Request, code: str = "", state: str = "", error: st
     from .oauth import OAuthError
 
     try:
-        refresh = _oauth(request).google_exchange(code)
+        got = _oauth(request).google_exchange(code)
     except OAuthError as exc:
         flash(request, str(exc), "error")
         return _redirect("/admin/channels")
-    _db(request).update_salon_channels(sid, {}, {"google_refresh_token": refresh})
+    _db(request).update_salon_channels(sid, {"google_scopes": got["scopes"], "google_email": got["email"]},
+                                       {"google_refresh_token": got["refresh_token"]})
+    _registry(request).reset_calendar(sid)
     return _redirect("/admin/channels/google")
 
 
@@ -1158,7 +1160,8 @@ async def google_disconnect(request: Request):
     _, sid = ctx(request)
     db = _db(request)
     db.clear_secrets(sid, "google_refresh_token")
-    db.update_salon_channels(sid, {"calendar_id": "", "calendar_name": "", "calendar_via": ""})
+    db.update_salon_channels(sid, {"calendar_id": "", "calendar_name": "", "calendar_via": "",
+                                   "google_scopes": "", "google_email": ""})
     _registry(request).reset_calendar(sid)
     flash(request, "Google Calendar е прекъснат. Часовете вече се записват във вградения календар.")
     return _redirect("/admin/channels")
@@ -1238,7 +1241,10 @@ async def ical_send(request: Request):
     text, html_body = salon_notification_mail(salon["name"], subject,
                                    [("Как", "Отворете този имейл на iPhone и докоснете бутона. После „Абониране“ → „Добави“."),
                                     ("Android / Outlook", https)], webcal, "Добави в календара на iPhone")
-    _registry(request).get(sid).booking.sender.send_email(user["email"], subject, text, html_body)
+    booking = _registry(request).get(sid).booking
+    ok, _ = booking.gmail(user["email"], subject, text, html_body) if booking.gmail else (False, "")
+    if not ok:
+        booking.sender.send_email(user["email"], subject, text, html_body)
     flash(request, f"Изпратихме линка на {user['email']}. Отворете имейла на iPhone и докоснете бутона.")
     return _redirect("/admin/channels#ical")
 

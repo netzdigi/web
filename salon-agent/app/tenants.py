@@ -44,6 +44,7 @@ class Registry:
         self.calendar_factory = calendar_factory or self._default_calendar
         self._calendars: dict[tuple[int, str], Calendar] = {}
         self.ical = ICalFetcher()  # eingebundene Kalender-Links (iPhone/iCloud …)
+        self.oauth = None  # wird von create_app gesetzt (Gmail-Versand über das Google-Konto des Salons)
         self._lock = threading.Lock()
         # Pro Kundin nur eine KI-Antwort gleichzeitig (Viber/Meta schicken manchmal schnell hintereinander)
         self._customer_locks: dict[tuple[int, int], threading.Lock] = {}
@@ -85,9 +86,26 @@ class Registry:
         booking = BookingService(self.db, salon, calendar, self.sender, now=self.now,
                                  base_url=self.settings.base_url, calendar_resolver=resolve,
                                  link_secret=self.settings.app_secret_key,
-                                 external=lambda start, end: self.external_events(salon, start, end))
+                                 external=lambda start, end: self.external_events(salon, start, end),
+                                 gmail=self.gmail_for(salon))
         agent = SalonAgent(self.db, salon, booking, self.llm)
         return Tenant(salon, calendar, booking, agent)
+
+    def gmail_for(self, salon: dict):
+        """E-Mails über das eigene Gmail des Salons, wenn er das Recht „E-Mails senden“ erteilt hat."""
+        from .messaging import build_email
+        from .oauth import GMAIL_SEND_SCOPE
+
+        refresh = salon["secrets"].get("google_refresh_token")
+        if not (self.oauth and refresh and self.oauth.google_ready
+                and GMAIL_SEND_SCOPE in salon["channels"].get("google_scopes", "")):
+            return None
+        address = salon["channels"].get("google_email", "")
+
+        def send(to, subject, text, html=None, ics=None, reply_to=None, from_name=None):
+            msg = build_email(address, to, subject, text, html, ics, reply_to, from_name)
+            return self.oauth.gmail_send(refresh, msg)
+        return send
 
     def external_events(self, salon: dict, start: datetime, end: datetime) -> list:
         from zoneinfo import ZoneInfo

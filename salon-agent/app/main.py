@@ -69,6 +69,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     app.state.db = db
     app.state.registry = registry
     app.state.oauth = OAuth(settings, oauth_http)
+    registry.oauth = app.state.oauth
     app.add_middleware(
         SessionMiddleware,
         secret_key=settings.app_secret_key,

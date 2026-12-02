@@ -6,6 +6,8 @@ Ablauf jeweils: Admin klickt „Свържи“ → Anmeldedialog des Anbieters 
 """
 from __future__ import annotations
 
+import base64
+import json
 from urllib.parse import urlencode
 
 import httpx
@@ -15,10 +17,23 @@ from .config import Settings
 GOOGLE_AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN = "https://oauth2.googleapis.com/token"
 GOOGLE_CAL_LIST = "https://www.googleapis.com/calendar/v3/users/me/calendarList"
-GOOGLE_SCOPES = ("https://www.googleapis.com/auth/calendar.events "
-                 "https://www.googleapis.com/auth/calendar.calendarlist.readonly")
+GOOGLE_SCOPES = ("openid email https://www.googleapis.com/auth/calendar.events "
+                 "https://www.googleapis.com/auth/calendar.calendarlist.readonly "
+                 "https://www.googleapis.com/auth/gmail.send")
+GMAIL_SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send"
+GMAIL_SEND = "https://gmail.googleapis.com/gmail/v1/users/me/messages/send"
 META_SCOPES = ("pages_show_list,pages_messaging,pages_manage_metadata,"
                "instagram_basic,instagram_manage_messages,business_management")
+
+
+def _id_token_email(id_token: str) -> str:
+    """E-Mail aus dem id_token lesen. Der Token kommt direkt von Google (HTTPS), daher ohne Signaturprüfung."""
+    try:
+        part = id_token.split(".")[1]
+        data = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
+        return str(data.get("email", ""))[:200]
+    except (IndexError, ValueError):
+        return ""
 
 
 class OAuthError(Exception):
@@ -46,8 +61,8 @@ class OAuth:
             "prompt": "consent", "include_granted_scopes": "true", "state": state,
         })
 
-    def google_exchange(self, code: str) -> str:
-        """Code -> Refresh-Token (bleibt gültig, bis die Inhaberin den Zugriff entzieht)."""
+    def google_exchange(self, code: str) -> dict:
+        """Code -> {refresh_token, scopes, email}. Der Refresh-Token bleibt gültig, bis der Zugriff entzogen wird."""
         r = self.http.post(GOOGLE_TOKEN, data={
             "code": code, "client_id": self.s.google_client_id, "client_secret": self.s.google_client_secret,
             "redirect_uri": self.google_redirect, "grant_type": "authorization_code",
@@ -55,7 +70,19 @@ class OAuth:
         data = self._json(r, "Google")
         if not data.get("refresh_token"):
             raise OAuthError("Google не върна дълготраен достъп. Опитайте отново.")
-        return data["refresh_token"]
+        return {"refresh_token": data["refresh_token"], "scopes": data.get("scope", ""),
+                "email": _id_token_email(data.get("id_token", ""))}
+
+    def gmail_send(self, refresh_token: str, msg) -> tuple[bool, str]:
+        """Schickt eine E-Mail über das Gmail-Konto des Salons (nur Senden, kein Lesen)."""
+        try:
+            token = self.google_access(refresh_token)
+            raw = base64.urlsafe_b64encode(msg.as_bytes()).decode()
+            r = self.http.post(GMAIL_SEND, json={"raw": raw}, headers={"Authorization": f"Bearer {token}"})
+            self._json(r, "Gmail")
+            return True, ""
+        except (OAuthError, httpx.HTTPError) as exc:
+            return False, f"Gmail: {exc}"[:300]
 
     def google_access(self, refresh_token: str) -> str:
         r = self.http.post(GOOGLE_TOKEN, data={
