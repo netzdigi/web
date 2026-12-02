@@ -49,7 +49,7 @@ def test_superadmin_creates_profile_with_access_and_password_shown_once(app, db,
         page = maria.get("/admin").text
         assert 'name="salon_id"' in page and "Студио Лили" in page  # Salon-Wechsler
         maria.post("/admin/switch-salon", data={"csrf": csrf(maria, "/admin"), "salon_id": str(lili)})
-        assert "<small>Студио Лили</small>" in maria.get("/admin").text
+        assert '<span class="c-salon">Студио Лили</span>' in maria.get("/admin").text
         assert maria.get("/admin/users").status_code == 403
 
 
@@ -72,7 +72,7 @@ def test_changing_access_and_deactivating_take_effect(app, db, salon_id):
         t = csrf(root, "/admin/users")
         root.post(f"/admin/users/{uid}", data={"csrf": t, "action": "save", "name": "Ани", "role": "salon",
                                                "salon_ids": [str(lili)]})
-        assert "<small>Студио Лили</small>" in user.get("/admin").text  # Zugriff umgestellt
+        assert '<span class="c-salon">Студио Лили</span>' in user.get("/admin").text  # Zugriff umgestellt
         root.post(f"/admin/users/{uid}", data={"csrf": t, "action": "deactivate"})
         assert user.get("/admin", follow_redirects=False).headers["location"] == "/admin/login"
         assert "Този профил е спрян" in (login(user, "own@salon.bg") and user.get("/admin/login").text)

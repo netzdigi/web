@@ -41,7 +41,7 @@ def test_login_and_overview(client):
     ok = login(client)
     assert ok.headers["location"] == "/admin"
     page = client.get("/admin").text
-    assert "Начало" in page and "Студио Белла" in page
+    assert "Табло" in page and "Студио Белла" in page
 
 
 def test_post_without_csrf_is_rejected(client):
@@ -219,3 +219,24 @@ def test_hours_page_rejects_bad_input(client, db, salon_id):
     assert db.get_salon(salon_id)["settings"]["opening_hours"]["mon"] == ["09:00", "19:00"]
     page = client.post("/admin/hours", data=hours_form(token)).text
     assert "Поне един ден" in page
+
+
+def test_dashboard_day_board_shows_timeline_gauge_and_days(client, db, tenant, salon_id, clock):
+    from conftest import local
+
+    c = db.get_or_create_customer(salon_id, "viber", "d1", "Мария")
+    db.update_customer(c["id"], salon_id, phone="0888 123 456")
+    c = db.get_customer(c["id"], salon_id)
+    assert tenant.booking.book(c, tenant.booking.find_service("Педикюр"), local(2026, 12, 7, 15)).ok
+    tenant.booking.block_time(local(2026, 12, 7, 12), local(2026, 12, 7, 13), None, "Обучение")
+    login(client)
+    page = client.get("/admin").text
+    assert "Днес · понеделник, 7 декември 2026" in page
+    assert "1 час, 1 от асистентката" in page and "Следващ: 15:00" in page
+    assert 'class="tlb ai"' in page and 'class="tlb block"' in page and "Обучение" in page
+    assert 'aria-current="date"' in page and page.count('<a class="stile') == 14
+    # 2 Stunden von 10 Öffnungsstunden belegt
+    assert 'stroke-dasharray:20.0 100' in page and "20,0%" in page
+    sunday = client.get("/admin?day=6").text
+    assert "Почивен ден" in sunday and "неделя, 13 декември" in sunday
+    assert client.get("/admin?day=99").status_code == 200  # wird begrenzt

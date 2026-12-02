@@ -12,7 +12,7 @@ from fastapi.templating import Jinja2Templates
 
 from .db import iso, parse_iso, utcnow
 from .messaging import normalize_phone_bg
-from .slots import WEEKDAY_KEYS, WEEKDAYS_BG, format_dt_bg
+from .slots import WEEKDAY_KEYS, WEEKDAYS_BG, WEEKDAYS_BG_SHORT, format_dt_bg
 
 router = APIRouter(prefix="/admin")
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
@@ -32,6 +32,9 @@ def _fmt_local(value, tz=None):
 
 templates.env.filters["bgdt"] = _fmt_local
 templates.env.globals["CHANNEL_LABELS"] = CHANNEL_LABELS
+import math as _math  # noqa: E402
+
+templates.env.globals.update(cos=_math.cos, sin=_math.sin, timedelta=timedelta)
 templates.env.globals["STATUS_LABELS"] = STATUS_LABELS
 
 
@@ -189,9 +192,83 @@ async def logout(request: Request):
 
 # --- Übersicht --------------------------------------------------------------
 
+def _hm(t: str) -> tuple[int, int]:
+    h, m = (int(x) for x in t.split(":"))
+    return h, m
+
+
+def day_board(tenant, by_event: dict, first_day, n: int = 14) -> list[dict]:
+    """Tagesübersicht fürs Табло: Öffnungszeit, Auslastung und Zeitleiste pro Mitarbeiterin (n Tage ab first_day)."""
+    from .slots import MONTHS_BG
+
+    b = tenant.booking
+    tz, st = b.tz, tenant.salon["settings"]
+    hours, breaks = st.get("opening_hours", {}) or {}, st.get("breaks", {}) or {}
+    closed = st.get("closed_dates", []) or []
+    start = datetime(first_day.year, first_day.month, first_day.day, tzinfo=tz)
+    end = start + timedelta(days=n)
+    events = _all_events(tenant, start, end) + [e for e in b.external_events(start, end) if not e.transparent]
+    now = b.now().astimezone(tz)
+    names = {m["id"]: m["name"] for m in b.staff}
+    days = []
+    for i in range(n):
+        d = first_day + timedelta(days=i)
+        key = WEEKDAY_KEYS[d.weekday()]
+        h = hours.get(key)
+        is_closed = not h or any(c.get("from", "") <= d.isoformat() <= (c.get("to") or c.get("from", "")) for c in closed)
+        day = {"i": i, "date": d, "open": not is_closed, "label": "днес" if i == 0 else WEEKDAYS_BG_SHORT[d.weekday()],
+               "long": f"{WEEKDAYS_BG[d.weekday()]}, {d.day} {MONTHS_BG[d.month - 1]} {d.year}",
+               "rows": [], "count": 0, "ai": 0, "pct": 0.0, "free_h": 0.0, "next": None, "hours": [], "now": None}
+        d0 = datetime(d.year, d.month, d.day, tzinfo=tz)
+        todays = [e for e in events if e.start.astimezone(tz).date() <= d <= (e.end - timedelta(seconds=1)).astimezone(tz).date()]
+        appts = [e for e in todays if (e.private or {}).get("source") not in ("block", "external")]
+        day["count"] = len(appts)
+        day["ai"] = sum(1 for e in appts if (by_event.get(e.id) or {}).get("source") == "ai"
+                        or (e.private or {}).get("source") == "salon-agent")
+        if not is_closed:
+            o = d0.replace(hour=_hm(h[0])[0], minute=_hm(h[0])[1])
+            c = d0.replace(hour=_hm(h[1])[0], minute=_hm(h[1])[1])
+            br = breaks.get(key)
+            br_min = ((_hm(br[1])[0] * 60 + _hm(br[1])[1]) - (_hm(br[0])[0] * 60 + _hm(br[0])[1])) if br else 0
+            team = [m for m in b.staff if not m.get("days") or key in m["days"]] or [None]
+            cap = len(team) * ((c - o).total_seconds() / 60 - br_min)
+            used = sum(max(0.0, (min(e.end, c) - max(e.start, o)).total_seconds() / 60) for e in todays)
+            day["pct"] = round(min(100.0, used / cap * 100) if cap > 0 else 0.0, 1)
+            day["free_h"] = round(max(0.0, cap - used) / 60, 1)
+            day["open_from"], day["open_to"] = h[0], h[1]
+            h0, h1 = o.hour, c.hour + (1 if c.minute else 0)
+            span = (h1 - h0) * 60
+            day["hours"] = [{"label": f"{h0 + k:02d}:00", "left": round(k / (h1 - h0) * 100, 2)} for k in range(0, h1 - h0 + 1, 2)]
+            day["cols"] = h1 - h0
+            x = lambda t: max(0.0, min(100.0, ((t.astimezone(tz) - d0).total_seconds() / 60 - h0 * 60) / span * 100))  # noqa: E731
+            if i == 0 and o <= now <= c:
+                day["now"] = round(x(now), 2)
+            for m in team:
+                cells = []
+                for e in sorted(todays, key=lambda e: e.start):
+                    owner = (e.private or {}).get("staff_id", "")
+                    if m and not (owner == m["id"] or (not owner and b._blocks(e, m))):
+                        continue
+                    src = (e.private or {}).get("source", "")
+                    kind = ("ext" if src == "external" else "block" if src == "block"
+                            else "ai" if (by_event.get(e.id) or {}).get("source") == "ai" or src == "salon-agent" else "manual")
+                    left = x(e.start)
+                    cells.append({"left": round(left, 2), "width": round(max(3.0, x(e.end) - left), 2), "kind": kind,
+                                  "time": e.start.astimezone(tz).strftime("%H:%M"), "title": e.summary or "Зает"})
+                day["rows"].append({"name": m["name"] if m else "Салон", "initial": (m["name"][:1] if m else "С"), "cells": cells})
+            day["team"] = len(team) if team != [None] else 0
+        nxt = [e for e in appts if e.start > now] if i == 0 else appts
+        if nxt:
+            e = min(nxt, key=lambda e: e.start)
+            day["next"] = {"time": e.start.astimezone(tz).strftime("%H:%M"), "title": e.summary,
+                           "staff": names.get((e.private or {}).get("staff_id", ""), "")}
+        days.append(day)
+    return days
+
+
 @router.get("", response_class=HTMLResponse)
 @router.get("/", response_class=HTMLResponse)
-def overview(request: Request):
+def overview(request: Request, day: int = 0):
     _, sid = ctx(request)
     db = _db(request)
     tenant = _registry(request).get(sid)
@@ -216,16 +293,16 @@ def overview(request: Request):
         ("Facebook / Instagram", bool(ch.get("meta_page_id") or ch.get("meta_ig_id")), "/admin/channels"),
         ("SMS подател", bool(ch.get("sms_sender")), "/admin/channels"),
     ]
-    today_events, cal_error = [], ""
+    days, cal_error = [], ""
     try:
-        now_local = tenant.booking.now().astimezone(tenant.booking.tz)
-        start = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
-        today_events = tenant.calendar.list_events(start, start + timedelta(days=1))
+        today = tenant.booking.now().astimezone(tenant.booking.tz).date()
+        days = day_board(tenant, db.bookings_by_event(sid), today)
     except Exception as exc:  # noqa: BLE001
         cal_error = f"Календарът не отговаря ({exc.__class__.__name__})."
+    sel = max(0, min(day, len(days) - 1)) if days else 0
     return render(request, "overview.html", "overview", stats=stats, checklist=checklist,
-                  setup_done=all(done for _, done, _ in checklist),
-                  events=today_events, cal_error=cal_error, handoffs=db.open_handoffs(sid))
+                  setup_done=all(done for _, done, _ in checklist), days=days, sel=sel,
+                  d=days[sel] if days else None, cal_error=cal_error, handoffs=db.open_handoffs(sid))
 
 
 # --- Termine ----------------------------------------------------------------

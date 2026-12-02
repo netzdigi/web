@@ -3,112 +3,163 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
 <title>{% block title %}Салон Асистент{% endblock %}</title>
 <style>
-:root{--bg:#f6f7f9;--card:#fff;--ink:#1d2433;--muted:#5d6678;--line:#e3e6ec;--accent:#2f5bd3;--accent-ink:#fff;--ok:#17703f;--okbg:#e6f4ec;--err:#a32626;--errbg:#fbeaea;--warn:#8a5a00;--warnbg:#fff4dc}
+/* Studio-Look: warmes dunkles Glas, Limetten-Akzent (wie die Vorschau) */
+:root{--bg:#12110d;--card:rgba(38,36,28,.72);--card-solid:#1f1d17;--ink:#efece1;--muted:#a39f8e;--line:rgba(239,232,205,.10);--accent:#d7f25c;--accent-ink:#15150f;
+  --ok:#b9e05a;--okbg:rgba(185,224,90,.12);--err:#ff9a8a;--errbg:rgba(255,120,100,.12);--warn:#f0c27e;--warnbg:rgba(240,194,126,.12);--field:rgba(255,255,255,.05);color-scheme:dark}
 *{box-sizing:border-box}
-body{margin:0;font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+html{background:#12110d}
+body{margin:0;font:15px/1.5 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);min-height:100vh;
+  background:radial-gradient(1100px 620px at 78% -8%,rgba(205,178,118,.20),transparent 60%),radial-gradient(900px 560px at -5% 105%,rgba(132,140,70,.16),transparent 60%),#12110d;background-attachment:fixed}
 a{color:var(--accent)}
-header{background:var(--card);border-bottom:1px solid var(--line)}
-.top{max-width:1100px;margin:0 auto;padding:12px 16px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
-.brand{font-weight:700;margin-right:auto}
-.brand small{display:block;font-weight:400;color:var(--muted)}
-nav{max-width:1100px;margin:0 auto;padding:0 16px;display:flex;gap:4px;flex-wrap:wrap}
-nav a{padding:10px 12px;text-decoration:none;color:var(--muted);border-bottom:2px solid transparent}
-nav a.on{color:var(--ink);border-color:var(--accent);font-weight:600}
-main{max-width:1100px;margin:0 auto;padding:24px 16px 64px}
-h1{font-size:24px;margin:0 0 16px}
-h2{font-size:18px;margin:0 0 12px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:20px;margin-bottom:16px}
-.grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
-.stat b{display:block;font-size:28px}
-.stat span{color:var(--muted)}
+h1{font-size:clamp(26px,3vw,34px);letter-spacing:-.025em;font-weight:600;margin:4px 0 18px}
+h2{font-size:17px;font-weight:600;margin:0 0 12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:20px;margin-bottom:16px;backdrop-filter:blur(20px) saturate(130%);-webkit-backdrop-filter:blur(20px) saturate(130%);box-shadow:0 1px 0 rgba(255,255,255,.04) inset,0 30px 60px -30px rgba(0,0,0,.6)}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+.stat b{display:block;font-size:34px;font-weight:700;letter-spacing:-.03em}
+.stat span{color:var(--muted);font-size:14px}
 table{width:100%;border-collapse:collapse}
-th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
-th{color:var(--muted);font-weight:600;font-size:13px}
+th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:600;font-size:12.5px}
 .scroll{overflow-x:auto}
-label{display:block;font-weight:600;margin:12px 0 4px}
-input[type=text],input[type=email],input[type=password],input[type=time],input[type=date],input[type=tel],input[type=url],input[type=number],textarea,select{width:100%;padding:10px;border:1px solid #c9ced8;border-radius:8px;font:inherit;background:#fff}
+label{display:block;font-weight:600;font-size:14px;margin:12px 0 5px}
+input[type=text],input[type=email],input[type=password],input[type=time],input[type=date],input[type=tel],input[type=url],input[type=number],input[type=search],textarea,select{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:11px;font:inherit;background:var(--field);color:var(--ink)}
+input:focus,textarea:focus,select:focus{outline:none;border-color:rgba(215,242,92,.55);box-shadow:0 0 0 3px rgba(215,242,92,.13)}
+input::placeholder,textarea::placeholder{color:#7d796b}
+select option{background:#1f1d17;color:var(--ink)}
+input[type=checkbox],input[type=radio]{accent-color:var(--accent)}
 textarea{min-height:110px}
 .row{display:flex;gap:12px;flex-wrap:wrap;align-items:end}
 .row>*{flex:1;min-width:140px}
 .hint{color:var(--muted);font-size:13px;margin:4px 0 0}
-button,.btn{display:inline-block;padding:10px 16px;border-radius:8px;border:1px solid var(--accent);background:var(--accent);color:var(--accent-ink);font:inherit;font-weight:600;cursor:pointer;text-decoration:none;min-height:44px}
-button.sec,.btn.sec{background:#fff;color:var(--accent)}
-button.link{background:none;border:0;color:var(--accent);padding:0;min-height:0;font-weight:400;text-decoration:underline}
+button,.btn{display:inline-block;padding:10px 16px;border-radius:12px;border:1px solid var(--accent);background:var(--accent);color:var(--accent-ink);font:inherit;font-weight:700;cursor:pointer;text-decoration:none;min-height:44px;transition:transform .15s,box-shadow .15s}
+button:hover,.btn:hover{transform:translateY(-1px);box-shadow:0 10px 24px -12px rgba(215,242,92,.7)}
+button.sec,.btn.sec{background:rgba(255,255,255,.05);color:var(--ink);border-color:var(--line);font-weight:600}
+button.sec:hover,.btn.sec:hover{background:rgba(255,255,255,.09);box-shadow:none}
+button.link{background:none;border:0;color:var(--accent);padding:0;min-height:0;font-weight:500;text-decoration:underline;text-underline-offset:3px}
+button.link:hover{transform:none;box-shadow:none}
 .inline{display:inline}
-.flash{padding:12px 16px;border-radius:8px;margin-bottom:16px}
-.flash.ok{background:var(--okbg);color:var(--ok)}
-.flash.error{background:var(--errbg);color:var(--err)}
-.warn{background:var(--warnbg);color:var(--warn);padding:12px 16px;border-radius:8px;margin-bottom:12px}
-.tag{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px;background:#eef1f6;color:var(--muted)}
-.tag.ai{background:#e8eefc;color:var(--accent)}
+.flash{padding:12px 16px;border-radius:12px;margin-bottom:16px;border:1px solid transparent}
+.flash.ok{background:var(--okbg);color:var(--ok);border-color:rgba(185,224,90,.25)}
+.flash.error{background:var(--errbg);color:var(--err);border-color:rgba(255,120,100,.25)}
+.warn{background:var(--warnbg);color:var(--warn);padding:12px 16px;border-radius:12px;margin-bottom:12px}
+.tag{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12px;background:rgba(255,255,255,.07);color:var(--muted);border:1px solid var(--line)}
+.tag.ai{background:rgba(215,242,92,.12);color:var(--accent);border-color:rgba(215,242,92,.25)}
 .tag.wait{background:var(--warnbg);color:var(--warn)}
 .tag.ok{background:var(--okbg);color:var(--ok)}
 .tag.err{background:var(--errbg);color:var(--err)}
 .msgs{display:flex;flex-direction:column;gap:8px}
-.msg{max-width:75%;padding:10px 14px;border-radius:14px;white-space:pre-wrap}
-.msg.in{background:#eef1f6;align-self:flex-start}
-.msg.out{background:#e8eefc;align-self:flex-end}
-.msg.staff{background:var(--okbg)}
+.msg{max-width:75%;padding:10px 14px;border-radius:16px;white-space:pre-wrap}
+.msg.in{background:rgba(255,255,255,.07);align-self:flex-start}
+.msg.out{background:rgba(215,242,92,.14);align-self:flex-end}
+.msg.staff{background:rgba(226,201,138,.16)}
 .msg small{display:block;color:var(--muted);font-size:12px;margin-top:4px}
 .check{list-style:none;padding:0}
-.bell{position:relative;display:inline-grid;place-items:center;width:40px;height:40px;border-radius:50%;color:var(--ink)}
-.bell:hover{background:#eef1f6}
-.bell span[hidden]{display:none}
-.bell svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}
-.bell span{position:absolute;top:2px;right:0;min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:#a32626;color:#fff;font-size:11px;font-weight:700;display:grid;place-items:center}
-#toasts{position:fixed;right:16px;bottom:16px;display:grid;gap:10px;z-index:50;width:min(360px,calc(100vw - 32px))}
-.toast{display:grid;gap:2px;background:#0a0a0a;color:#fff;text-decoration:none;padding:14px 16px;border-radius:14px;box-shadow:0 18px 40px -18px rgba(0,0,0,.6);animation:tin .35s ease}
-.toast span{color:#cfcfcf;font-size:14px}
-@keyframes tin{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
-@media(prefers-reduced-motion:reduce){.toast{animation:none}}
 .check li{margin:4px 0}
-.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .check .done{color:var(--ok)}
-@media (max-width:600px){.msg{max-width:92%}}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+/* Rahmen: Icon-Leiste links, Leiste oben */
+.shell{padding:14px 16px 64px}
+.has-rail .shell{padding-left:104px}
+.rail{position:fixed;z-index:20;left:12px;top:12px;bottom:12px;width:72px;padding:12px 0;display:flex;flex-direction:column;align-items:center;gap:6px;border-radius:22px;background:rgba(30,29,23,.8);border:1px solid var(--line);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);box-shadow:0 20px 50px -20px rgba(0,0,0,.6)}
+.rlogo{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:linear-gradient(140deg,#f3e3a8,#c9a95c);color:#1b1a14;margin-bottom:8px;font-weight:700}
+.rail a{position:relative;width:46px;height:46px;border-radius:14px;display:grid;place-items:center;color:var(--muted);text-decoration:none;transition:color .2s,background .2s}
+.rail a svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.rail a:hover{color:var(--ink);background:rgba(255,255,255,.05)}
+.rail a.on{background:var(--accent);color:var(--accent-ink);box-shadow:0 6px 22px -6px rgba(215,242,92,.55)}
+.rail a span{position:absolute;left:58px;top:50%;transform:translate(-4px,-50%);white-space:nowrap;background:#2a281f;color:var(--ink);border:1px solid var(--line);font-size:13px;font-weight:600;padding:6px 10px;border-radius:9px;opacity:0;pointer-events:none;transition:.18s}
+.rail a:hover span,.rail a:focus-visible span{opacity:1;transform:translate(0,-50%)}
+.topbar{max-width:1320px;margin:0 auto 18px;display:flex;align-items:center;gap:10px;padding:8px 8px 8px 16px;border-radius:18px;background:rgba(30,29,23,.72);border:1px solid var(--line);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
+.crumb{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--muted);margin-right:auto;min-width:0;white-space:nowrap;overflow:hidden}
+.crumb b{color:var(--ink);font-weight:600}
+.crumb i{font-style:normal;opacity:.6}
+.tsearch{display:flex;align-items:center;gap:8px;width:min(320px,30vw);height:40px;padding:0 10px 0 12px;border-radius:12px;background:var(--field);border:1px solid var(--line)}
+.tsearch svg{width:16px;height:16px;fill:none;stroke:var(--muted);stroke-width:2;flex:none}
+.tsearch input{border:0;background:none;padding:0;height:38px;box-shadow:none!important}
+.tsearch:focus-within{border-color:rgba(215,242,92,.5);box-shadow:0 0 0 3px rgba(215,242,92,.12)}
+.tnew{height:40px;min-height:40px;padding:0 16px;display:inline-flex;align-items:center;white-space:nowrap}
+.tbtn{height:40px;min-height:40px;padding:0 12px;display:inline-flex;align-items:center;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid var(--line);color:var(--ink);text-decoration:none;font-size:14px;font-weight:600;white-space:nowrap}
+.tbtn:hover{background:rgba(255,255,255,.09)}
+form.tbtnf{display:inline}
+form.tbtnf button{height:40px;min-height:40px;padding:0 12px;font-size:14px}
+.salon-sw{width:auto;height:40px;padding:0 10px}
+main{max-width:1320px;margin:0 auto}
+.bell{position:relative;display:inline-grid;place-items:center;width:40px;height:40px;border-radius:12px;color:var(--ink);background:rgba(255,255,255,.05);border:1px solid var(--line)}
+.bell:hover{background:rgba(255,255,255,.09)}
+.bell span[hidden]{display:none}
+.bell svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}
+.bell span{position:absolute;top:-5px;right:-5px;min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:var(--accent);color:var(--accent-ink);font-size:11px;font-weight:700;display:grid;place-items:center;box-shadow:0 0 0 2px #1e1d17}
+#toasts{position:fixed;right:16px;bottom:16px;display:grid;gap:10px;z-index:50;width:min(360px,calc(100vw - 32px))}
+.toast{display:grid;gap:2px;background:var(--accent);color:var(--accent-ink);text-decoration:none;padding:14px 16px;border-radius:14px;box-shadow:0 18px 40px -18px rgba(0,0,0,.7);animation:tin .35s ease}
+.toast span{color:rgba(21,21,15,.75);font-size:14px}
+@keyframes tin{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.toast{animation:none}button,.btn{transition:none}}
+@media (max-width:980px){.tsearch{display:none}}
+@media (max-width:820px){
+  .has-rail .shell{padding-left:16px;padding-bottom:96px}
+  .rail{left:10px;right:10px;top:auto;bottom:10px;width:auto;height:64px;flex-direction:row;justify-content:space-between;padding:0 8px;gap:0;overflow-x:auto;scrollbar-width:none}
+  .rail::-webkit-scrollbar{display:none}
+  .rlogo{display:none}
+  .rail a{flex:none;width:42px;height:42px}
+  .rail a span{display:none}
+  .crumb .c-app,.crumb .c-app+i{display:none}
+  .tprof{display:none}
+}
+@media (max-width:420px){.rail{padding:0 4px}.rail a{width:38px;height:40px}}
+@media (max-width:600px){.msg{max-width:92%}.tnew{display:none}.crumb .c-page,.crumb .c-salon+i{display:none}}
 </style>
 </head>
-<body>
+{% set PAGES = {'overview':'Табло','calendar':'Календар','appointments':'Календар','chats':'Разговори','customers':'Клиенти','services':'Услуги и цени','team':'Екип','hours':'Работно време','settings':'Настройки','channels':'Интеграции','notifications':'Известия','profile':'Моят профил','salons':'Всички салони','users':'Профили'} %}
+<body class="{{ 'has-rail' if user and salon }}">
+{% if user and salon %}
+<nav class="rail" aria-label="Раздели">
+  <div class="rlogo" aria-hidden="true">С</div>
+  {% for key, href, label, icon in [
+    ('overview','/admin','Табло','<path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z"/>'),
+    ('calendar','/admin/calendar','Календар','<rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8.5 3v4M15.5 3v4"/>'),
+    ('chats','/admin/chats','Разговори','<path d="M4 5.5h16v10H9.5L5 19.5v-4H4z"/><path d="M8 9.5h8M8 12.5h5"/>'),
+    ('customers','/admin/customers','Клиенти','<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19.5c.8-3.2 3-4.8 5.5-4.8s4.7 1.6 5.5 4.8"/><circle cx="17" cy="9.5" r="2.4"/><path d="M15.8 14.9c2.2.1 3.8 1.6 4.5 4.6"/>'),
+    ('services','/admin/services','Услуги и цени','<path d="M20 12.5 12.5 20a1.5 1.5 0 0 1-2.1 0L4 13.6V4h9.6l6.4 6.4a1.5 1.5 0 0 1 0 2.1z"/><circle cx="8.5" cy="8.5" r="1.4"/>'),
+    ('team','/admin/team','Екип','<circle cx="8" cy="9" r="3"/><circle cx="16.5" cy="9" r="3"/><path d="M2.5 19c.7-3 2.8-4.5 5.5-4.5s4.8 1.5 5.5 4.5M13 15c1-.4 2.2-.5 3.5-.5 2.7 0 4.3 1.5 5 4.5"/>'),
+    ('hours','/admin/hours','Работно време','<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>'),
+    ('settings','/admin/settings','Настройки','<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/>'),
+    ('channels','/admin/channels','Интеграции','<path d="M9 3.5v4M15 3.5v4M6.5 7.5h11v3.5a5.5 5.5 0 0 1-11 0z"/><path d="M12 16.5v4"/>')] %}
+  <a href="{{ href }}" class="{{ 'on' if active == key or (key == 'calendar' and active == 'appointments') }}" aria-label="{{ label }}"{% if active == key %} aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true">{{ icon | safe }}</svg><span>{{ label }}</span></a>
+  {% endfor %}
+</nav>
+{% endif %}
+<div class="shell">
 {% if user %}
-<header>
-  <div class="top">
-    <div class="brand">Салон Асистент{% if salon %}<small>{{ salon.name }}</small>{% endif %}</div>
-    {% if user.role == 'salon' and my_salons|length > 1 %}
-      <form class="inline" method="post" action="/admin/switch-salon"><input type="hidden" name="csrf" value="{{ csrf }}">
-        <label class="sr" for="sw">Салон</label>
-        <select id="sw" name="salon_id" onchange="this.form.submit()" style="width:auto;padding:6px 10px">
-          {% for s in my_salons %}<option value="{{ s.id }}" {{ 'selected' if salon and s.id == salon.id }}>{{ s.name }}</option>{% endfor %}
-        </select><noscript><button class="link">Смени</button></noscript></form>
-    {% endif %}
-    {% if user.role == 'superadmin' %}
-      <a href="/admin/salons">Всички салони</a>
-      <a href="/admin/users">Профили</a>
-      {% if salon %}<form class="inline" method="post" action="/admin/salons/leave"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Излез от салона</button></form>{% endif %}
-    {% endif %}
-    {% if notif %}<a href="/admin/notifications" class="bell" aria-label="Известия{{ ', ' ~ notif.unread ~ ' нови' if notif.unread }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg><span id="bell-n" {{ 'hidden' if not notif.unread }}>{{ notif.unread }}</span></a>{% endif %}
-    <a href="/admin/profile">Моят профил</a>
-    <form class="inline" method="post" action="/admin/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Изход</button></form>
-  </div>
-  {% if salon %}
-  <nav>
-    <a href="/admin" class="{{ 'on' if active == 'overview' }}">Начало</a>
-    <a href="/admin/calendar" class="{{ 'on' if active in ('calendar', 'appointments') }}">Календар</a>
-    <a href="/admin/chats" class="{{ 'on' if active == 'chats' }}">Разговори</a>
-    <a href="/admin/customers" class="{{ 'on' if active == 'customers' }}">Клиенти</a>
-    <a href="/admin/services" class="{{ 'on' if active == 'services' }}">Услуги и цени</a>
-    <a href="/admin/team" class="{{ 'on' if active == 'team' }}">Екип</a>
-    <a href="/admin/hours" class="{{ 'on' if active == 'hours' }}">Работно време</a>
-    <a href="/admin/settings" class="{{ 'on' if active == 'settings' }}">Настройки</a>
-    <a href="/admin/channels" class="{{ 'on' if active == 'channels' }}">Интеграции</a>
-  </nav>
+<header class="topbar">
+  <div class="crumb"><span class="c-app">Салон Асистент</span>{% if salon %}<i>›</i><span class="c-salon">{{ salon.name }}</span>{% endif %}{% if PAGES.get(active) %}<i>›</i><b class="c-page">{{ PAGES.get(active) }}</b>{% endif %}</div>
+  {% if user.role == 'salon' and my_salons|length > 1 %}
+    <form class="inline" method="post" action="/admin/switch-salon"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="sr" for="sw">Салон</label>
+      <select id="sw" class="salon-sw" name="salon_id" onchange="this.form.submit()">
+        {% for s in my_salons %}<option value="{{ s.id }}" {{ 'selected' if salon and s.id == salon.id }}>{{ s.name }}</option>{% endfor %}
+      </select><noscript><button class="link">Смени</button></noscript></form>
   {% endif %}
+  {% if salon %}
+  <form class="tsearch" method="get" action="/admin/customers" role="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><label class="sr" for="tq">Търси клиентка</label><input id="tq" type="search" name="q" placeholder="Търси клиентка или телефон…" autocomplete="off"></form>
+  <a class="btn tnew" href="/admin/calendar#new">+ Нов час</a>
+  {% endif %}
+  {% if user.role == 'superadmin' %}
+    <a class="tbtn" href="/admin/salons">Всички салони</a>
+    <a class="tbtn" href="/admin/users">Профили</a>
+    {% if salon %}<form class="tbtnf" method="post" action="/admin/salons/leave"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sec">Излез от салона</button></form>{% endif %}
+  {% endif %}
+  {% if notif %}<a href="/admin/notifications" class="bell" aria-label="Известия{{ ', ' ~ notif.unread ~ ' нови' if notif.unread }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg><span id="bell-n" {{ 'hidden' if not notif.unread }}>{{ notif.unread }}</span></a>{% endif %}
+  <a class="tbtn tprof" href="/admin/profile">Моят профил</a>
+  <form class="tbtnf" method="post" action="/admin/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sec">Изход</button></form>
 </header>
 {% endif %}
 <main>
 {% if flash %}<div class="flash {{ flash.kind }}" role="status">{{ flash.text }}</div>{% endif %}
 {% block content %}{% endblock %}
 </main>
+</div>
 {% if notif %}
 <div id="toasts" aria-live="polite"></div>
 <script>

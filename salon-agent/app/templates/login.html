@@ -1,15 +1,26 @@
 {% extends "base.html" %}
 {% block title %}Вход – Салон Асистент{% endblock %}
 {% block content %}
-<div class="card" style="max-width:420px;margin:40px auto">
-  <h1>Вход</h1>
-  <form method="post" action="/admin/login">
+<div class="lwrap">
+  <form class="lcard" method="post" action="/admin/login">
+    <span class="lmark" aria-hidden="true">С</span>
+    <h1>Добре дошли</h1>
+    <p class="lsub">Влезте в профила на вашия салон</p>
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label for="email">Имейл</label>
-    <input id="email" type="email" name="email" autocomplete="username" required>
+    <input id="email" type="email" name="email" autocomplete="username" placeholder="name@salon.bg" required>
     <label for="password">Парола</label>
-    <input id="password" type="password" name="password" autocomplete="current-password" required>
-    <p><button>Вход</button></p>
+    <input id="password" type="password" name="password" autocomplete="current-password" placeholder="••••••••" required>
+    <button>Вход</button>
   </form>
 </div>
+<style>
+.lwrap{min-height:calc(100vh - 80px);display:grid;place-items:center;padding:24px 0}
+.lcard{width:min(420px,100%);padding:clamp(24px,4vw,36px);border-radius:28px;background:linear-gradient(160deg,rgba(255,250,230,.11),rgba(255,250,230,.035));border:1px solid rgba(255,250,230,.15);backdrop-filter:blur(28px) saturate(160%);-webkit-backdrop-filter:blur(28px) saturate(160%);box-shadow:0 40px 80px -30px rgba(0,0,0,.8)}
+.lmark{width:56px;height:56px;margin:0 auto 14px;border-radius:16px;display:grid;place-items:center;background:linear-gradient(140deg,#f3e3a8,#c9a95c);color:#1b1a14;font-size:26px;font-weight:700}
+.lcard h1{text-align:center;margin:0}
+.lsub{text-align:center;color:var(--muted);margin:6px 0 10px}
+.lcard input{height:50px}
+.lcard button{width:100%;height:52px;margin-top:20px;font-size:16px}
+</style>
 {% endblock %}

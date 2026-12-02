@@ -45,7 +45,7 @@
 </div>
 
 <div class="two-forms">
-  <details class="card" {{ 'open' if not cells }}><summary><h2>+ Нов час</h2></summary>
+  <details class="card" id="new" {{ 'open' if not cells }}><summary><h2>+ Нов час</h2></summary>
     <form method="post" action="/admin/calendar/new">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back_start" value="{{ monday }}"><input type="hidden" name="back_staff" value="{{ staff }}">
       <div class="row">
@@ -105,35 +105,37 @@
 .cal-head h1{margin:0}.cal-nav{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.cal-nav .btn{padding:8px 14px;min-height:40px}
 .week{font-weight:600;margin-left:6px}
 .who{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
-.pill{display:inline-flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:99px;padding:6px 12px;color:var(--ink);text-decoration:none;font-size:14px;background:#fff}
-.pill.on{background:#0a0a0a;color:#fff;border-color:#0a0a0a}.pill i{width:10px;height:10px;border-radius:50%}
+.pill{display:inline-flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:99px;padding:6px 12px;color:var(--ink);text-decoration:none;font-size:14px;background:rgba(255,255,255,.05)}
+.pill.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}.pill i{width:10px;height:10px;border-radius:50%}
 .cal-card{padding:12px}
 .cal{display:grid;grid-template-columns:52px repeat(7,minmax(110px,1fr));min-width:820px}
 .hours{padding-top:34px;display:grid;grid-template-rows:repeat(var(--rows),48px)}
 .hours span{font-size:12px;color:var(--muted);transform:translateY(-7px)}
 .col{border-left:1px solid var(--line)}
-.col.closed .slots{background:repeating-linear-gradient(45deg,#f6f6f6,#f6f6f6 6px,#fff 6px,#fff 12px)}
+.col.closed .slots{background:repeating-linear-gradient(45deg,transparent,transparent 6px,rgba(255,255,255,.05) 6px,rgba(255,255,255,.05) 7px)}
 .dh{height:34px;display:grid;place-items:center;font-size:13px;font-weight:600;border-bottom:1px solid var(--line)}
-.col.today .dh{background:#0a0a0a;color:#fff;border-radius:8px 8px 0 0}
+.col.today .dh{background:var(--accent);color:var(--accent-ink);border-radius:8px 8px 0 0}
 .slots{position:relative;height:calc(var(--rows) * 48px);background-image:linear-gradient(var(--line) 1px,transparent 1px);background-size:100% 48px}
-.ev{position:absolute;border:0;border-left:4px solid var(--c);background:#f1f1f1;border-radius:8px;padding:3px 6px;text-align:left;font-family:inherit;font-size:12px;line-height:1.3;overflow:hidden;cursor:pointer;color:#0a0a0a}
+.ev{position:absolute;border:0;border-left:4px solid var(--c);background:rgba(255,255,255,.08);border-radius:8px;padding:3px 6px;text-align:left;font-family:inherit;font-size:12px;line-height:1.3;overflow:hidden;cursor:pointer;color:var(--ink);min-height:0;font-weight:500}
+.ev b{color:var(--ink)}.ev em{color:var(--muted)}.ev-ai em{color:var(--accent)}
 .ev b{font-weight:700}.ev em{display:block;font-style:normal;font-size:11px;color:#5a5a5a}
-.ev-ai{background:#e9e9e9}.ev-block{background:repeating-linear-gradient(45deg,#ececec,#ececec 5px,#f8f8f8 5px,#f8f8f8 10px);border-left-color:#8c8c8c}
-.ev-ext{background:#fff;border:1px dashed #8c8c8c;border-left:4px solid #8c8c8c;cursor:default;color:#3a3a3a}
-button.ev:hover,button.ev:focus-visible{outline:2px solid #0a0a0a;z-index:2}
+.ev-ai{background:rgba(215,242,92,.16)}.ev-block{background:repeating-linear-gradient(45deg,#ececec,#ececec 5px,#f8f8f8 5px,#f8f8f8 10px);border-left-color:#8c8c8c}
+.ev-ext{background:transparent;border:1px dashed #8c8c8c;border-left:4px solid #8c8c8c;cursor:default;color:var(--muted)}
+button.ev:hover,button.ev:focus-visible{outline:2px solid var(--accent);z-index:2;transform:none;box-shadow:none}
 .two-forms{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:16px;margin-top:16px}
 .two-forms summary{cursor:pointer;list-style:none}.two-forms summary h2{display:inline;margin:0}
-select{width:100%;padding:10px;border:1px solid #c9ced8;border-radius:8px;font:inherit;background:#fff}
-dialog{border:0;border-radius:18px;padding:22px;width:min(460px,calc(100vw - 32px));box-shadow:0 30px 70px -20px rgba(0,0,0,.45)}
-.xbtn{position:absolute;top:14px;right:14px;width:36px;height:36px;min-height:36px;border-radius:50%;border:1px solid var(--line);background:#fff;color:var(--ink);display:grid;place-items:center;padding:0;cursor:pointer}
+dialog{border:1px solid var(--line);background:#211f19;color:var(--ink);border-radius:18px;padding:22px;width:min(460px,calc(100vw - 32px));box-shadow:0 30px 70px -20px rgba(0,0,0,.45)}
+.xbtn{position:absolute;top:14px;right:14px;width:36px;height:36px;min-height:36px;border-radius:50%;border:1px solid var(--line);background:rgba(255,255,255,.06);color:var(--ink);display:grid;place-items:center;padding:0;cursor:pointer}
 .xbtn svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
-.xbtn:hover{background:#0a0a0a;color:#fff}
+.xbtn:hover{background:var(--ink);color:#15150f;transform:rotate(90deg);box-shadow:none}
 dialog{position:fixed}
 dialog::backdrop{background:rgba(0,0,0,.35)}
 .chk{display:flex;gap:8px;align-items:center;font-weight:400}.chk input{width:18px;height:18px}
 </style>
 <script>
 {
+  const openNew = () => { if (location.hash !== "#new") return; const n = document.getElementById("new"); n.open = true; setTimeout(() => { n.scrollIntoView({ behavior: "smooth", block: "start" }); document.getElementById("n-time").focus({ preventScroll: true }); }, 50); };
+  openNew(); addEventListener("hashchange", openNew);
   const d = document.getElementById("evd");
   d.addEventListener("click", e => { if (e.target === d) d.close(); });
   document.querySelectorAll(".ev").forEach(b => b.addEventListener("click", () => {

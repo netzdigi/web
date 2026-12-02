@@ -1,8 +1,7 @@
 {% extends "base.html" %}
 {% block content %}
-<h1>Начало</h1>
 {% if not setup_done %}
-<div class="card">
+<div class="card setup">
   <h2>Настройка</h2>
   <ul class="check">
   {% for label, done, link in checklist %}
@@ -11,8 +10,88 @@
   </ul>
 </div>
 {% endif %}
-<div class="grid">
-  <div class="card stat"><b>{{ stats.chats }}</b><span>клиентки писаха (30 дни)</span></div>
+
+{% if cal_error %}<div class="warn">{{ cal_error }}</div>{% endif %}
+{% if d %}
+<div class="hgrid">
+  <section class="hcard" aria-labelledby="h-title">
+    <div class="hhead">
+      <div>
+        <p class="eyebrow">{{ 'Днес · ' if sel == 0 else ('Утре · ' if sel == 1 else '') }}{{ d.long }}</p>
+        <h1 id="h-title">{{ salon.name }}</h1>
+        <p class="hlede">{% if not d.open %}Салонът е затворен в този ден. Асистентката няма да предлага часове.
+          {% elif d.count %}{{ d.count }} {{ 'час' if d.count == 1 else 'часа' }}, {{ d.ai }} от асистентката.{% if d.next %} {{ 'Следващ' if sel == 0 else 'Първи' }}: {{ d.next.time }} {{ d.next.title }}.{% endif %}
+          {% else %}Още няма записани часове – асистентката ще записва тук.{% endif %}</p>
+      </div>
+      <div class="hacts">
+        <a class="btn sec" href="/admin/calendar"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17"/></svg>Календар</a>
+        <a class="btn sec" href="/admin/customers"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.4"/><path d="M5.5 19.5c1-3.3 3.6-5 6.5-5s5.5 1.7 6.5 5"/></svg>Клиенти</a>
+        <a class="btn" href="/admin/calendar#new">+ Нов час</a>
+      </div>
+    </div>
+    <div class="hstage">
+      <div class="hchips">
+        {% if d.open %}<span><i></i>Отворено {{ d.open_from }}–{{ d.open_to }}</span><span>{{ d.count }} {{ 'час' if d.count == 1 else 'часа' }} · {{ d.pct | round | int }}% заето</span>{% if d.team %}<span>{{ d.team }} в екипа</span>{% endif %}
+        {% else %}<span class="off"><i></i>Почивен ден</span>{% endif %}
+      </div>
+      {% if d.open %}
+      <div class="tl">
+        <div class="tlhead"><span></span><div class="tlhours">{% for h in d.hours %}<span style="left:{{ h.left }}%">{{ h.label }}</span>{% endfor %}</div></div>
+        {% for r in d.rows %}
+        <div class="tlrow">
+          <div class="tlwho"><i>{{ r.initial }}</i>{{ r.name }}</div>
+          <div class="tltrack" style="--h:{{ d.cols }}">
+            {% for c in r.cells %}
+              {% if c.kind in ('block', 'ext') %}<div class="tlb {{ c.kind }}" style="left:{{ c.left }}%;width:{{ c.width }}%" title="{{ c.title }}">{{ c.time }} {{ c.title }}</div>
+              {% else %}<a class="tlb {{ c.kind }}" href="/admin/calendar?start={{ (d.date - timedelta(days=d.date.weekday())).isoformat() }}" style="left:{{ c.left }}%;width:{{ c.width }}%;--d:{{ (loop.index0 * 0.05) | round(2) }}s" title="{{ c.time }} {{ c.title }}">{{ c.time }}<small>{{ c.title }}</small></a>{% endif %}
+            {% endfor %}
+            {% if d.now is not none %}<i class="tlnow" style="left:{{ d.now }}%" aria-hidden="true"></i>{% endif %}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="tlempty"><div><b>Почивен ден</b>Изберете друг ден отдолу.</div></div>
+      {% endif %}
+    </div>
+    <div class="strip">
+      {% if sel > 0 %}<a class="sarr" href="/admin?day={{ sel - 1 }}" aria-label="Предишен ден">‹</a>{% else %}<span class="sarr off" aria-hidden="true">‹</span>{% endif %}
+      <div class="stiles" id="stiles">
+        <i class="spill" id="spill" aria-hidden="true"></i>
+        {% for x in days %}
+        <a class="stile{{ '' if x.open else ' closed' }}" href="/admin?day={{ x.i }}" data-i="{{ x.i }}" {% if x.i == sel %}aria-current="date"{% endif %} aria-label="{{ x.long }}, {{ x.count }} часа"><span>{{ x.label }}</span><b>{{ x.date.day }}</b><em>{% for _ in range([x.count, 4] | min) %}<i></i>{% endfor %}</em></a>
+        {% endfor %}
+      </div>
+      {% if sel < days|length - 1 %}<a class="sarr" href="/admin?day={{ sel + 1 }}" aria-label="Следващ ден">›</a>{% else %}<span class="sarr off" aria-hidden="true">›</span>{% endif %}
+      <div class="scount"><b>{{ sel + 1 }} от {{ days|length }}</b>дни напред</div>
+    </div>
+  </section>
+
+  <section class="gcard" aria-labelledby="g-h">
+    <div class="ghead"><div><h2 id="g-h">Заетост</h2><p>Записано време спрямо капацитета на екипа</p></div>
+      <span class="gtag{{ ' hi' if d.pct >= 85 }}">{% if not d.open %}затворено{% elif d.pct >= 85 %}● Почти пълно{% elif d.pct >= 70 %}● Над 70%{% else %}● Под 70%{% endif %}</span></div>
+    <div class="gwrap">
+      <svg class="gauge" viewBox="0 0 220 132" aria-hidden="true">
+        <defs><linearGradient id="gg" x1="0" x2="1"><stop offset="0" stop-color="#9fb13a"/><stop offset="1" stop-color="#e8f98a"/></linearGradient></defs>
+        <path d="M22 118 A88 88 0 0 1 198 118" pathLength="100" class="gtrack"/>
+        <path d="M22 118 A88 88 0 0 1 198 118" pathLength="100" class="gval" style="stroke-dasharray:{{ d.pct }} 100"/>
+        <g class="gticks">{% for k in range(21) %}{% set a = 3.14159265 - k * 3.14159265 / 20 %}{% set r1 = 66 if k % 5 == 0 else 70 %}<line class="{{ 'maj' if k % 5 == 0 }}" x1="{{ (110 + r1 * cos(a)) | round(1) }}" y1="{{ (118 - r1 * sin(a)) | round(1) }}" x2="{{ (110 + 76 * cos(a)) | round(1) }}" y2="{{ (118 - 76 * sin(a)) | round(1) }}"/>{% endfor %}</g>
+        <g class="gneedle" style="--rot:{{ -90 + d.pct * 1.8 }}deg"><line x1="110" y1="118" x2="110" y2="58"/><circle cx="110" cy="118" r="7"/><circle cx="110" cy="118" r="2.6" class="gdot"/></g>
+      </svg>
+      <div class="gnum"><b data-v="{{ d.pct }}">{{ ('%.1f' % d.pct).replace('.', ',') }}%</b><span>{{ 'днес' if sel == 0 else ('утре' if sel == 1 else d.long.split(',')[0]) }}</span></div>
+    </div>
+    <div class="gstats">
+      <div><span>Часове</span><b>{{ d.count }}</b></div>
+      <div><span>От асистентката</span><b>{{ d.ai }}</b></div>
+      <div><span>Свободно</span><b>{{ (('%g' % d.free_h).replace('.', ',') ~ ' ч') if d.open else '–' }}</b></div>
+    </div>
+    <div class="gnext">{% if not d.open %}Почивен ден – няма часове.{% elif d.next %}{{ 'Следващ час' if sel == 0 else 'Първи час' }} · {{ d.next.time }}<b>{{ d.next.title }}</b>{% elif d.count %}Всички часове за деня са минали.<b>Добра работа ✓</b>{% else %}Още няма часове.<b>Асистентката ще запише тук</b>{% endif %}</div>
+  </section>
+</div>
+{% endif %}
+
+<div class="kpis">
+  <div class="card stat hot"><b>{{ stats.chats }}</b><span>клиентки писаха (30 дни)</span></div>
   <div class="card stat"><b>{{ stats.ai_bookings }}</b><span>часа, записани от асистентката</span></div>
   <div class="card stat"><b>{{ stats.followups }}</b><span>предложения за следващ час</span></div>
   <div class="card stat"><b>{{ stats.accepted }}</b><span>приети предложения</span></div>
@@ -27,13 +106,116 @@
   </tbody></table>
   {% else %}<p class="hint">Няма отворени разговори.</p>{% endif %}
 </div>
-<div class="card">
-  <h2>Днес</h2>
-  {% if cal_error %}<div class="warn">{{ cal_error }}</div>{% endif %}
-  {% if events %}
-  <table><tbody>
-  {% for e in events %}<tr><td>{{ e.start.astimezone(tz).strftime('%H:%M') }}–{{ e.end.astimezone(tz).strftime('%H:%M') }}</td><td>{{ e.summary }}</td></tr>{% endfor %}
-  </tbody></table>
-  {% elif not cal_error %}<p class="hint">Няма часове за днес.</p>{% endif %}
-</div>
+
+<style>
+.setup .check{display:flex;flex-wrap:wrap;gap:6px 22px;margin:0}
+.hgrid{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:14px;margin-bottom:14px}
+.hcard,.gcard{position:relative;border-radius:24px;border:1px solid var(--line);background:var(--card);backdrop-filter:blur(22px) saturate(130%);-webkit-backdrop-filter:blur(22px) saturate(130%);box-shadow:0 1px 0 rgba(255,255,255,.05) inset,0 30px 60px -30px rgba(0,0,0,.65);overflow:hidden}
+.hcard{padding:22px 22px 14px;display:flex;flex-direction:column;gap:16px}
+.hhead{display:flex;justify-content:space-between;gap:16px;align-items:flex-end;flex-wrap:wrap}
+.eyebrow{margin:0 0 4px;font-size:12px;color:var(--muted)}
+.hcard h1{margin:0;font-size:clamp(26px,2.6vw,32px)}
+.hlede{margin:6px 0 0;font-size:14px;color:var(--muted);max-width:60ch}
+.hacts{display:flex;gap:8px;flex-wrap:wrap}
+.hacts .btn{display:inline-flex;align-items:center;gap:7px;height:40px;min-height:40px;padding:0 14px;font-size:13px}
+.hacts svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8}
+.hstage{flex:1;position:relative;border-radius:18px;overflow:hidden;padding:14px;background:radial-gradient(120% 90% at 80% 0%,rgba(226,196,130,.28),transparent 55%),radial-gradient(90% 80% at 0% 100%,rgba(140,150,74,.26),transparent 60%),linear-gradient(180deg,#2c2a21,#1a1915);border:1px solid rgba(255,255,255,.05)}
+.hchips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.hchips span{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 11px;border-radius:99px;background:rgba(18,17,13,.55);border:1px solid rgba(255,255,255,.08);font-size:12px;font-weight:600}
+.hchips i{width:7px;height:7px;border-radius:50%;background:var(--accent)}
+.hchips .off i{background:#8b8676}
+.tl{display:grid;gap:8px}
+.tlhead,.tlrow{display:grid;grid-template-columns:96px minmax(0,1fr);align-items:center}
+.tlhead{font-size:11px;color:var(--muted)}
+.tlhours{position:relative;height:16px}.tlhours span{position:absolute;transform:translateX(-50%)}
+.tlwho{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:8px}
+.tlwho i{width:22px;height:22px;border-radius:50%;background:#e9e2c6;color:#1b1a14;display:grid;place-items:center;font:700 10px Inter,sans-serif;font-style:normal;flex:none}
+.tltrack{position:relative;height:46px;border-radius:12px;background:repeating-linear-gradient(90deg,rgba(255,255,255,.05) 0 1px,transparent 1px calc(100%/var(--h))),rgba(18,17,13,.38);border:1px solid rgba(255,255,255,.05)}
+.tlb{position:absolute;top:4px;bottom:4px;border-radius:9px;padding:4px 8px;overflow:hidden;font:600 11.5px/1.25 Inter,sans-serif;color:#1b1a14;background:linear-gradient(160deg,#efe7cb,#d9cfa9);box-shadow:0 6px 16px -8px rgba(0,0,0,.6);text-decoration:none;white-space:nowrap;animation:tlin .45s cubic-bezier(.2,.8,.2,1) both;animation-delay:var(--d,0s)}
+.tlb small{display:block;font-weight:500;opacity:.72;overflow:hidden;text-overflow:ellipsis}
+.tlb.ai{background:linear-gradient(160deg,#e6f98c,#c5e04a)}
+.tlb.block,.tlb.ext{background:repeating-linear-gradient(45deg,rgba(255,255,255,.08) 0 5px,rgba(255,255,255,.02) 5px 10px);color:var(--muted);box-shadow:none;border:1px dashed rgba(255,255,255,.18)}
+a.tlb:hover{filter:brightness(1.06)}
+a.tlb:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@keyframes tlin{from{opacity:0;transform:translateY(6px) scale(.98)}}
+.tlnow{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--accent);border-radius:2px;box-shadow:0 0 12px rgba(215,242,92,.8)}
+.tlnow::before{content:"";position:absolute;top:-4px;left:-3px;width:8px;height:8px;border-radius:50%;background:var(--accent)}
+.tlempty{display:grid;place-items:center;min-height:190px;color:var(--muted);font-size:14px;text-align:center}
+.tlempty b{display:block;color:var(--ink);font-size:18px;margin-bottom:4px}
+.strip{display:flex;align-items:center;gap:8px}
+.sarr{flex:none;width:34px;height:34px;border-radius:50%;border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--ink);font-size:18px;display:grid;place-items:center;text-decoration:none}
+.sarr.off{opacity:.3}
+.stiles{position:relative;flex:1;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:3px}
+.stiles::-webkit-scrollbar{display:none}
+.spill{position:absolute;top:3px;height:calc(100% - 6px);border-radius:12px;border:2px solid var(--accent);box-shadow:0 0 0 3px rgba(215,242,92,.14),0 8px 24px -10px rgba(215,242,92,.5);z-index:2;pointer-events:none;opacity:0}
+.stile{position:relative;flex:none;width:54px;height:58px;border-radius:12px;border:1px solid var(--line);background:linear-gradient(170deg,rgba(255,255,255,.07),rgba(255,255,255,.02));color:var(--ink);display:grid;place-items:center;align-content:center;gap:1px;text-decoration:none}
+.stile span{font-size:10.5px;color:var(--muted)}
+.stile b{font-size:17px;line-height:1.1}
+.stile em{display:flex;gap:2px;height:4px}.stile em i{width:4px;height:4px;border-radius:50%;background:var(--accent)}
+.stile.closed{opacity:.45}
+.stile[aria-current] span{color:var(--ink)}
+.scount{flex:none;font-size:11px;color:var(--muted);text-align:right;line-height:1.3;min-width:62px}
+.scount b{display:block;color:var(--ink);font-size:13px}
+.gcard{padding:20px;display:flex;flex-direction:column;gap:6px}
+.ghead{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.ghead h2{margin:0;font-size:16px}
+.ghead p{margin:2px 0 0;font-size:12px;color:var(--muted);max-width:22ch}
+.gtag{flex:none;font-size:11px;font-weight:700;padding:4px 9px;border-radius:99px;background:rgba(215,242,92,.12);color:var(--accent);border:1px solid rgba(215,242,92,.25);white-space:nowrap}
+.gtag.hi{background:rgba(240,190,120,.14);color:#f0c27e;border-color:rgba(240,190,120,.3)}
+.gwrap{position:relative;margin:10px auto 0;width:100%;max-width:280px;padding-bottom:54px}
+.gauge{display:block;width:100%;overflow:visible}
+.gtrack{fill:none;stroke:rgba(255,255,255,.08);stroke-width:16;stroke-linecap:round}
+.gval{fill:none;stroke:url(#gg);stroke-width:16;stroke-linecap:round;filter:drop-shadow(0 0 10px rgba(215,242,92,.35));animation:arc 1.1s cubic-bezier(.2,.8,.2,1) both}
+@keyframes arc{from{stroke-dasharray:0 100}}
+.gticks line{stroke:rgba(255,255,255,.22);stroke-width:1.4;stroke-linecap:round}.gticks line.maj{stroke:rgba(255,255,255,.4)}
+.gneedle{transform-box:view-box;transform-origin:110px 118px;transform:rotate(var(--rot));animation:needle 1.1s cubic-bezier(.3,1.4,.5,1) both}
+@keyframes needle{from{transform:rotate(-90deg)}}
+.gneedle line{stroke:var(--ink);stroke-width:3;stroke-linecap:round}.gneedle circle{fill:var(--ink)}.gneedle .gdot{fill:#1b1a14}
+.gnum{position:absolute;left:0;right:0;bottom:0;text-align:center}
+.gnum b{display:block;font:700 34px/1 Inter,sans-serif;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.gnum span{font-size:12px;color:var(--muted)}
+.gstats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:22px;padding-top:14px;border-top:1px solid var(--line)}
+.gstats div{display:grid;gap:2px}.gstats span{font-size:11px;color:var(--muted)}.gstats b{font-size:16px;font-variant-numeric:tabular-nums}
+.gnext{margin-top:12px;padding:12px;border-radius:14px;background:rgba(255,255,255,.04);border:1px solid var(--line);font-size:13px;color:var(--muted)}
+.gnext b{display:block;color:var(--ink);font-size:14px;margin-top:2px}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.kpis .card{margin:0 0 14px}
+.stat.hot{background:linear-gradient(150deg,rgba(215,242,92,.16),rgba(215,242,92,.04));border-color:rgba(215,242,92,.35)}
+@media(prefers-reduced-motion:reduce){.tlb,.gval,.gneedle{animation:none}}
+@media(max-width:1100px){.hgrid{grid-template-columns:minmax(0,1fr)}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.tlhead,.tlrow{grid-template-columns:60px minmax(0,1fr)}.tlwho i{display:none}.tlwho{font-size:11.5px}.tlb small{display:none}.hcard{padding:16px}.hstage{padding:10px}.scount{display:none}}
+</style>
+<script>
+{
+  // Rahmen gleitet zum gewählten Tag: vorderer Rand schnell, hinterer weich
+  const box = document.getElementById("stiles"), pill = document.getElementById("spill");
+  const sel = box && box.querySelector("[aria-current]");
+  if (box && pill && sel) {
+    const pos = el => ({ s: el.offsetLeft, e: el.offsetLeft + el.offsetWidth });
+    const paint = p => { pill.style.left = p.s + "px"; pill.style.width = (p.e - p.s) + "px"; pill.style.opacity = 1; };
+    const to = pos(sel);
+    let from = null;
+    try { const i = sessionStorage.getItem("sa-day"); const el = i !== null && box.querySelector(`[data-i="${i}"]`); if (el && el !== sel) from = pos(el); } catch (e) {}
+    sel.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (!from || matchMedia("(prefers-reduced-motion: reduce)").matches) paint(to);
+    else {
+      const o3 = t => 1 - Math.pow(1 - t, 3), io3 = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+      const fwd = to.s > from.s, lead = fwd ? "e" : "s", trail = fwd ? "s" : "e", st = { ...from }, t0 = performance.now();
+      (function step(t) {
+        const k1 = Math.min(1, (t - t0) / 360), k2 = Math.min(1, (t - t0) / 550);
+        st[lead] = from[lead] + (to[lead] - from[lead]) * o3(k1); st[trail] = from[trail] + (to[trail] - from[trail]) * io3(k2);
+        paint(st); if (k2 < 1) requestAnimationFrame(step);
+      })(t0);
+    }
+    box.addEventListener("click", () => { try { sessionStorage.setItem("sa-day", sel.dataset.i); } catch (e) {} });
+    document.querySelectorAll(".sarr[href]").forEach(a => a.addEventListener("click", () => { try { sessionStorage.setItem("sa-day", sel.dataset.i); } catch (e) {} }));
+  }
+  // Zahl im Tacho zählt hoch
+  const g = document.querySelector(".gnum b");
+  if (g && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    const v = parseFloat(g.dataset.v), t0 = performance.now();
+    (function step(t) { const k = Math.min(1, (t - t0) / 900), e = 1 - Math.pow(1 - k, 3); g.textContent = (v * e).toFixed(1).replace(".", ",") + "%"; if (k < 1) requestAnimationFrame(step); })(t0);
+  }
+}
+</script>
 {% endblock %}
