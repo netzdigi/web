@@ -348,6 +348,8 @@ class BookingService:
                     err = f"{gerr}; {err}"
         else:
             ok, err = False, f"непознат канал {channel}"
+        if not ok and err:
+            log.warning("Salon %s: Versand %s/%s fehlgeschlagen: %s", self.salon_id, channel, kind, err[:300])
         self.db.log_delivery(self.salon_id, customer["id"] if customer else None, channel, kind,
                              recipient, ok, err)
         return ok

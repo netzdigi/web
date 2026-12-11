@@ -159,6 +159,7 @@ class Registry:
             if reply is None:
                 reply = tenant.agent.reply(customer)
             if not reply:
+                log.warning("Salon %s: keine KI-Antwort für Kundin %s (ANTHROPIC_API_KEY prüfen)", salon_id, customer["id"])
                 return None
             self.db.add_message(salon_id, customer["id"], "out", "ai", reply)
             tenant.booking.send_to_customer(self.db.get_customer(customer["id"], salon_id), reply)

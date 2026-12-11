@@ -394,13 +394,19 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
         signature = request.headers.get("X-Hub-Signature-256", "")
         expected = "sha256=" + hmac.new(settings.meta_app_secret.encode(), body, hashlib.sha256).hexdigest()
         if not settings.meta_app_secret or not hmac.compare_digest(signature, expected):
+            log.warning("Meta-Webhook abgelehnt: Signatur passt nicht (META_APP_SECRET prüfen)%s",
+                        "" if settings.meta_app_secret else " – META_APP_SECRET fehlt")
             return Response(status_code=403)
         data = json.loads(body or b"{}")
         channel = "instagram" if data.get("object") == "instagram" else "facebook"
         for entry in data.get("entry", []):
             salon = db.get_salon_by_meta_id(str(entry.get("id", "")))
             if not salon:
+                log.warning("Meta-Webhook (%s) für unbekannte Seite/Konto %s – mit keinem Salon verbunden",
+                            channel, entry.get("id"))
                 continue
+            log.warning("Meta-Webhook: %s-Ereignis für Salon %s (%d Nachricht(en))", channel, salon["id"],
+                        len(entry.get("messaging", [])))
             for ev in entry.get("messaging", []):
                 message = ev.get("message") or {}
                 sender_id = str(ev.get("sender", {}).get("id", ""))
