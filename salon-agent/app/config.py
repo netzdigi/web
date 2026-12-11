@@ -80,7 +80,7 @@ class Settings:
             smtp_user=e("SMTP_USER", ""),
             smtp_password=e("SMTP_PASSWORD", ""),
             smtp_from=e("SMTP_FROM", ""),
-            database_path=e("DATABASE_PATH", "./salon.db"),
+            database_path=e("DATABASE_URL") or e("DATABASE_PATH", "./salon.db"),
         )
 
     def validate(self) -> None:

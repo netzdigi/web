@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import itertools
+import os
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -87,7 +88,15 @@ def settings():
 
 @pytest.fixture
 def db():
-    return Database(":memory:", SECRET)
+    """SQLite im Speicher; mit TEST_DATABASE_URL=postgresql://… laufen alle Tests gegen PostgreSQL."""
+    url = os.environ.get("TEST_DATABASE_URL", "")
+    if not url:
+        return Database(":memory:", SECRET)
+    import psycopg
+    with psycopg.connect(url, autocommit=True) as conn:
+        conn.execute("DROP SCHEMA IF EXISTS public CASCADE")
+        conn.execute("CREATE SCHEMA public")
+    return Database(url, SECRET)
 
 
 @pytest.fixture

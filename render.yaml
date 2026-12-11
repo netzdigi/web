@@ -1,6 +1,7 @@
 # Render Blueprint für den Salon-Асистент-Server (Ordner salon-agent).
-# KOSTENLOSE TESTVERSION: schläft nach 15 Min. ein, Daten gehen bei Neustart/Update verloren.
-# Für echten Betrieb: plan: starter und den disk-Block wieder einfügen (mountPath /data, DATABASE_PATH /data/salon.db).
+# KOSTENLOSE VERSION: schläft nach 15 Min. ein. Daten liegen dauerhaft in Supabase (PostgreSQL),
+# sobald DATABASE_URL gesetzt ist (Supabase → Connect → "Session pooler"). Ohne DATABASE_URL: flüchtige SQLite in /tmp.
+# Später für Dauerbetrieb nur plan: starter – die Datenbank bleibt.
 # Render → New → Blueprint → dieses Repo wählen. Felder mit "sync: false" fragt Render beim Anlegen ab.
 services:
   - type: web
@@ -19,8 +20,10 @@ services:
         generateValue: true
       - key: META_VERIFY_TOKEN # wird automatisch erzeugt
         generateValue: true
+      - key: DATABASE_URL     # Supabase Session-Pooler-Link (postgresql://…), geheim – nur bei Render eintragen
+        sync: false
       - key: DATABASE_PATH
-        value: /tmp/salon.db   # flüchtig – nur zum Testen
+        value: /tmp/salon.db   # nur Ersatz, solange DATABASE_URL fehlt (flüchtig)
       - key: SECURE_COOKIES
         value: "true"
       - key: DEMO_MODE

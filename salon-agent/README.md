@@ -62,6 +62,10 @@ der letzten Nachricht der Kundin möglich (Meta-Regel); die Seite zeigt das an.
 1. **Server mit HTTPS** (z. B. kleiner VPS, Railway, Render). Docker:
    `docker build -t salon-agent . && docker run --env-file .env -v salondata:/data -e DATABASE_PATH=/data/salon.db -p 8000:8000 salon-agent`
    Ohne Docker: `uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8000`
+   **Datenbank:** ohne weitere Angabe SQLite (`DATABASE_PATH`). Für dauerhafte Daten auf Gratis-Servern
+   PostgreSQL, z. B. **Supabase** (Gratis-Plan, Region Frankfurt): Supabase → *Connect* → **Session pooler**
+   kopieren, Passwort einsetzen und als `DATABASE_URL` eintragen. Tabellen legt die App selbst an und
+   sperrt die öffentliche Supabase-Data-API (Row Level Security).
 2. **`.env`** aus `.env.example` erstellen. Wichtig: `APP_SECRET_KEY` (lang, zufällig, danach nie
    mehr ändern, weil damit die Tokens verschlüsselt sind), `BASE_URL`, `ADMIN_EMAIL`/`ADMIN_PASSWORD`
    für den ersten Super-Admin.

@@ -1,4 +1,4 @@
-"""SQLite-Datenbank: Studios, Benutzer, Kundinnen, Nachrichten, Buchungen, Folgetermine, Übergaben.
+"""Datenbank (SQLite lokal/Tests, PostgreSQL z. B. Supabase im Betrieb): Studios, Benutzer, Kundinnen, Nachrichten, Buchungen, Folgetermine, Übergaben.
 
 Jede Tabelle mit Kundendaten hat eine Spalte salon_id; Abfragen für ein Studio filtern immer danach.
 Tokens (Meta, Google) werden mit Fernet verschlüsselt, Passwörter mit scrypt gehasht.
@@ -10,8 +10,10 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import sqlite3
 import threading
+from functools import lru_cache
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -208,60 +210,169 @@ def fernet_from_secret(secret: str) -> Fernet:
     return Fernet(key)
 
 
+_ID_TABLES = {"salons", "users", "customers", "messages", "bookings", "followups", "handoffs", "notifications",
+              "events", "waitlist", "leads", "deliveries"}
+_INSERT = re.compile(r"^\s*INSERT\s+(OR\s+IGNORE\s+)?INTO\s+(\w+)", re.I)
+
+
+def is_postgres_url(target: str) -> bool:
+    return target.startswith(("postgres://", "postgresql://"))
+
+
+def pg_schema() -> str:
+    """Das SQLite-Schema in PostgreSQL-Form (Autoincrement, BYTEA, "end" ist dort reserviert)."""
+    s = SCHEMA.replace("id INTEGER PRIMARY KEY,", "id SERIAL PRIMARY KEY,").replace(" BLOB ", " BYTEA ")
+    return re.sub(r"^(\s+)end TEXT", r'\1"end" TEXT', s, flags=re.M)
+
+
+@lru_cache(maxsize=512)
+def pg_sql(sql: str) -> str:
+    """Übersetzt die (SQLite-)Abfragen der App für PostgreSQL."""
+    s = sql.replace("%", "%%").replace("?", "%s")
+    s = re.sub(r'(?<![\w".])end(?![\w"])', '"end"', s)
+    s = re.sub(r"\bLIKE\b", "ILIKE", s)
+    m = _INSERT.match(s)
+    if m:
+        if m.group(1):
+            s = "INSERT " + s[m.end(1):] + " ON CONFLICT DO NOTHING"
+        if m.group(2).lower() in _ID_TABLES and "RETURNING" not in s.upper():
+            s += " RETURNING id"
+    return s
+
+
+class Result:
+    def __init__(self, lastrowid: int | None = None, rowcount: int = -1):
+        self.lastrowid, self.rowcount = lastrowid, rowcount
+
+
 class Database:
     LOCK_AFTER = 10
     LOCK_MINUTES = 10
 
     def __init__(self, path: str, secret_key: str):
+        """path: Dateipfad bzw. ":memory:" (SQLite) oder postgresql://… (z. B. Supabase)."""
         self.path = path
+        self.pg = is_postgres_url(path)
         self._lock = threading.RLock()
-        self.conn = sqlite3.connect(path, check_same_thread=False)
-        self.conn.row_factory = sqlite3.Row
-        self.conn.execute("PRAGMA foreign_keys = ON")
-        if path != ":memory:":
-            self.conn.execute("PRAGMA journal_mode = WAL")
-        self.conn.executescript(SCHEMA)
+        if self.pg:
+            self._pg_connect()
+            with self._lock:
+                self.conn.execute(pg_schema())
+                # Supabase stellt Tabellen sonst über seine öffentliche Data-API bereit – sperren.
+                # Unser Server verbindet als Eigentümer der Tabellen und ist davon nicht betroffen.
+                for table in (*_ID_TABLES, "memberships", "salon_logos"):
+                    self.conn.execute(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY")
+        else:
+            self.conn = sqlite3.connect(path, check_same_thread=False)
+            self.conn.row_factory = sqlite3.Row
+            self.conn.execute("PRAGMA foreign_keys = ON")
+            if path != ":memory:":
+                self.conn.execute("PRAGMA journal_mode = WAL")
+            self.conn.executescript(SCHEMA)
         self._migrate()
         self.fernet = fernet_from_secret(secret_key)
 
+    # --- PostgreSQL --------------------------------------------------------
+    def _pg_connect(self) -> None:
+        import psycopg
+        from psycopg.rows import dict_row
+        url = self.path
+        if "sslmode=" not in url and not re.search(r"@(localhost|127\.0\.0\.1)[:/]", url):
+            url += ("&" if "?" in url else "?") + "sslmode=require"
+        # prepare_threshold=None: funktioniert auch hinter dem Supabase-Pooler
+        self.conn = psycopg.connect(url, autocommit=True, row_factory=dict_row, prepare_threshold=None,
+                                    connect_timeout=15)
+
+    def _pg_run(self, fn):
+        """Führt fn(conn) aus; bricht die Verbindung weg (Pooler, Schlafmodus), wird einmal neu verbunden."""
+        import psycopg
+        try:
+            return fn(self.conn)
+        except (psycopg.OperationalError, psycopg.InterfaceError):
+            if not self.conn.closed and not self.conn.broken:
+                raise
+            self._pg_connect()
+            return fn(self.conn)
+
+    @staticmethod
+    def _pg_params(params) -> tuple:
+        return tuple(int(p) if isinstance(p, bool) else p for p in params)
+
+    def _columns(self, table: str) -> set[str]:
+        if self.pg:
+            rows = self.all("SELECT column_name AS name FROM information_schema.columns "
+                            "WHERE table_schema = current_schema() AND table_name = ?", (table,))
+            return {r["name"] for r in rows}
+        return {r[1] for r in self.conn.execute(f"PRAGMA table_info({table})").fetchall()}
+
     def _migrate(self) -> None:
         """Ergänzt Spalten in älteren Datenbanken."""
-        cols = {r[1] for r in self.conn.execute("PRAGMA table_info(customers)").fetchall()}
-        if "offered" not in cols:
-            self.conn.execute("ALTER TABLE customers ADD COLUMN offered TEXT NOT NULL DEFAULT '[]'")
-        bcols = {r[1] for r in self.conn.execute("PRAGMA table_info(bookings)").fetchall()}
-        if "staff" not in bcols:
-            self.conn.execute("ALTER TABLE bookings ADD COLUMN staff TEXT NOT NULL DEFAULT ''")
-        if "cancel_reason" not in bcols:
-            self.conn.execute("ALTER TABLE bookings ADD COLUMN cancel_reason TEXT NOT NULL DEFAULT ''")
+        def add(table: str, cols: set[str], name: str, ddl: str) -> None:
+            if name not in cols:
+                self.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
+
+        cols = self._columns("customers")
+        add("customers", cols, "offered", "TEXT NOT NULL DEFAULT '[]'")
+        bcols = self._columns("bookings")
+        add("bookings", bcols, "staff", "TEXT NOT NULL DEFAULT ''")
+        add("bookings", bcols, "cancel_reason", "TEXT NOT NULL DEFAULT ''")
         for col in ("reminder_sent_at", "confirmed_at", "review_sent_at"):
-            if col not in bcols:
-                self.conn.execute(f"ALTER TABLE bookings ADD COLUMN {col} TEXT")
-        ucols = {r[1] for r in self.conn.execute("PRAGMA table_info(users)").fetchall()}
-        if "name" not in ucols:
-            self.conn.execute("ALTER TABLE users ADD COLUMN name TEXT NOT NULL DEFAULT ''")
-        if "active" not in ucols:
-            self.conn.execute("ALTER TABLE users ADD COLUMN active INTEGER NOT NULL DEFAULT 1")
+            add("bookings", bcols, col, "TEXT")
+        ucols = self._columns("users")
+        add("users", ucols, "name", "TEXT NOT NULL DEFAULT ''")
+        add("users", ucols, "active", "INTEGER NOT NULL DEFAULT 1")
         # Früher hatte ein Benutzer genau ein Studio (users.salon_id) – in Zugriffe übernehmen
-        self.conn.execute("INSERT OR IGNORE INTO memberships (user_id, salon_id) "
-                          "SELECT id, salon_id FROM users WHERE salon_id IS NOT NULL")
-        self.conn.commit()
+        self.execute("INSERT OR IGNORE INTO memberships (user_id, salon_id) "
+                     "SELECT id, salon_id FROM users WHERE salon_id IS NOT NULL")
 
     # --- Hilfsfunktionen ---------------------------------------------------
-    def execute(self, sql: str, params: tuple | list = ()) -> sqlite3.Cursor:
+    def execute(self, sql: str, params: tuple | list = ()) -> Result:
         with self._lock:
+            if self.pg:
+                def run(conn):
+                    cur = conn.execute(pg_sql(sql), self._pg_params(params))
+                    row = cur.fetchone() if cur.description else None
+                    return Result(row["id"] if row and "id" in row else None, cur.rowcount)
+                return self._pg_run(run)
             cur = self.conn.execute(sql, params)
             self.conn.commit()
-            return cur
+            return Result(cur.lastrowid, cur.rowcount)
+
+    def batch(self, steps: list[tuple[str, tuple | list]]) -> None:
+        """Mehrere Änderungen in einer Transaktion (alles oder nichts)."""
+        with self._lock:
+            if self.pg:
+                def run(conn):
+                    with conn.transaction():
+                        for sql, params in steps:
+                            conn.execute(pg_sql(sql), self._pg_params(params))
+                return self._pg_run(run)
+            try:
+                for sql, params in steps:
+                    self.conn.execute(sql, params)
+                self.conn.commit()
+            except Exception:
+                self.conn.rollback()
+                raise
 
     def one(self, sql: str, params: tuple | list = ()) -> dict | None:
         with self._lock:
-            row = self.conn.execute(sql, params).fetchone()
+            if self.pg:
+                row = self._pg_run(lambda conn: conn.execute(pg_sql(sql), self._pg_params(params)).fetchone())
+            else:
+                row = self.conn.execute(sql, params).fetchone()
         return dict(row) if row else None
 
     def all(self, sql: str, params: tuple | list = ()) -> list[dict]:
         with self._lock:
+            if self.pg:
+                return [dict(r) for r in self._pg_run(
+                    lambda conn: conn.execute(pg_sql(sql), self._pg_params(params)).fetchall())]
             return [dict(r) for r in self.conn.execute(sql, params).fetchall()]
+
+    def close(self) -> None:
+        with self._lock:
+            self.conn.close()
 
     def encrypt(self, value: str) -> str:
         return self.fernet.encrypt(value.encode()).decode() if value else ""
@@ -366,12 +477,10 @@ class Database:
             (user_id,))]
 
     def set_memberships(self, user_id: int, salon_ids: list[int]) -> None:
-        with self._lock:
-            self.conn.execute("DELETE FROM memberships WHERE user_id = ?", (user_id,))
-            self.conn.executemany("INSERT OR IGNORE INTO memberships (user_id, salon_id) VALUES (?, ?)",
-                                  [(user_id, sid) for sid in salon_ids])
-            self.conn.execute("UPDATE users SET salon_id = ? WHERE id = ?", (salon_ids[0] if salon_ids else None, user_id))
-            self.conn.commit()
+        self.batch([("DELETE FROM memberships WHERE user_id = ?", (user_id,)),
+                    *[("INSERT OR IGNORE INTO memberships (user_id, salon_id) VALUES (?, ?)", (user_id, sid))
+                      for sid in salon_ids],
+                    ("UPDATE users SET salon_id = ? WHERE id = ?", (salon_ids[0] if salon_ids else None, user_id))])
 
     def add_membership(self, user_id: int, salon_id: int) -> None:
         self.execute("INSERT OR IGNORE INTO memberships (user_id, salon_id) VALUES (?, ?)", (user_id, salon_id))

@@ -22,7 +22,8 @@ Jedes Studio hat einen eigenen Login im Admin-Bereich (FastAPI + Jinja2, UI auf 
   get_my_appointments, handoff_to_human
 - `app/booking.py` – Buchung (Lock + erneute Prüfung gegen Doppelbuchung), Bestätigungen,
   Folgetermine. `app/slots.py` – reine Slot-Logik (KI erfindet nie Uhrzeiten)
-- `app/db.py` – SQLite; Tokens mit Fernet (Schlüssel aus APP_SECRET_KEY) verschlüsselt,
+- `app/db.py` – SQLite (lokal/Tests) oder PostgreSQL/Supabase, wenn `DATABASE_URL` gesetzt ist
+  (Abfragen bleiben im SQLite-Stil, `pg_sql()` übersetzt; Postgres-Tests: `TEST_DATABASE_URL=postgresql://… pytest`); Tokens mit Fernet (Schlüssel aus APP_SECRET_KEY) verschlüsselt,
   Passwörter scrypt
 - `app/messaging.py` – RealSender (Meta Graph, Twilio, SMTP; Gmail-API über das Google-Konto des Salons) / RecordingSender (Demo/Tests)
 
@@ -35,4 +36,4 @@ Jedes Studio hat einen eigenen Login im Admin-Bereich (FastAPI + Jinja2, UI auf 
 
 ## Offene Ideen
 Absagen/Verschieben durch den Agenten, Erinnerung 24 h vorher, mehrere Mitarbeiterinnen
-(Kalender pro Person), Google-Bewertungsanfrage, PostgreSQL statt SQLite, Passwort-Reset per E-Mail.
+(Kalender pro Person), Google-Bewertungsanfrage, Passwort-Reset per E-Mail.
