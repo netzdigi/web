@@ -381,8 +381,10 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     @app.get("/webhook/meta")
     def meta_verify(request: Request):
         q = request.query_params
+        # "+" im Token kommt je nach Kodierung als Leerzeichen an
+        token = q.get("hub.verify_token", "").replace(" ", "+")
         if (q.get("hub.mode") == "subscribe" and settings.meta_verify_token
-                and hmac.compare_digest(q.get("hub.verify_token", ""), settings.meta_verify_token)):
+                and hmac.compare_digest(token.encode(), settings.meta_verify_token.encode())):
             return PlainTextResponse(q.get("hub.challenge", ""))
         return Response(status_code=403)
 

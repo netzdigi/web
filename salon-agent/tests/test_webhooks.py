@@ -58,3 +58,12 @@ def test_instagram_channel(client, db, llm, salon_id):
         {"sender": {"id": "ig-user"}, "message": {"text": "Цена?"}}]}]}
     meta_post(client, body)
     assert db.conversations(salon_id)[0]["channel"] == "instagram"
+
+
+def test_meta_verify_token_with_plus_sign(client, settings):
+    settings.meta_verify_token = "Ab+c/d="
+    # Meta schickt das "+" teils unkodiert → kommt als Leerzeichen an
+    r = client.get("/webhook/meta?hub.mode=subscribe&hub.verify_token=Ab+c/d%3D&hub.challenge=7")
+    assert r.status_code == 200 and r.text == "7"
+    r = client.get("/webhook/meta", params={"hub.mode": "subscribe", "hub.verify_token": "Ab+c/d=", "hub.challenge": "8"})
+    assert r.text == "8"
