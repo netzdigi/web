@@ -48,6 +48,8 @@ services:
         sync: false
       - key: META_APP_SECRET
         sync: false
+      - key: META_CONFIG_ID    # Facebook Login for Business → Configurations (optional)
+        sync: false
       - key: SMTP_HOST         # E-Mail-Versand über Gmail (SMTP_USER + App-Passwort in Render eintragen)
         value: smtp.gmail.com
       - key: SMTP_PORT

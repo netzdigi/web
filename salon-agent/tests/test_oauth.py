@@ -202,3 +202,9 @@ def test_confirmation_goes_out_via_salon_gmail_with_fallback(db, settings, sende
     # ohne Gmail-Recht: kein Gmail-Versuch
     db.update_salon_channels(salon_id, {"google_scopes": "https://www.googleapis.com/auth/calendar.events"}, {})
     assert reg.get(salon_id).booking.gmail is None
+
+
+def test_meta_login_for_business_uses_configuration(client, settings):
+    settings.meta_config_id = "cfg123"
+    url, _ = start(client, "/admin/channels/meta/start")
+    assert "config_id=cfg123" in url and "scope=" not in url

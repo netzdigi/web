@@ -114,10 +114,15 @@ class OAuth:
         return f"https://graph.facebook.com/{self.s.meta_graph_version}/{path}"
 
     def meta_url(self, state: str) -> str:
-        return f"https://www.facebook.com/{self.s.meta_graph_version}/dialog/oauth?" + urlencode({
-            "client_id": self.s.meta_app_id, "redirect_uri": self.meta_redirect,
-            "state": state, "scope": META_SCOPES, "response_type": "code",
-        })
+        """Facebook Login for Business (mit META_CONFIG_ID: Auswahl von Portfolio, Seite und Instagram
+        im Meta-Business-Fenster), sonst klassischer Login mit Berechtigungsliste."""
+        params = {"client_id": self.s.meta_app_id, "redirect_uri": self.meta_redirect,
+                  "state": state, "response_type": "code"}
+        if self.s.meta_config_id:
+            params["config_id"] = self.s.meta_config_id
+        else:
+            params["scope"] = META_SCOPES
+        return f"https://www.facebook.com/{self.s.meta_graph_version}/dialog/oauth?" + urlencode(params)
 
     def meta_exchange(self, code: str) -> str:
         """Code -> langlebiger Benutzer-Token (ca. 60 Tage). Daraus abgeleitete Seiten-Tokens laufen nicht ab."""

@@ -41,6 +41,7 @@ class Settings:
     meta_app_id: str = ""
     demo_mode: bool = False
     meta_app_secret: str = ""
+    meta_config_id: str = ""  # Facebook Login for Business: Konfigurations-ID
     meta_verify_token: str = ""
     meta_graph_version: str = "v21.0"
     twilio_account_sid: str = ""
@@ -71,6 +72,7 @@ class Settings:
             meta_app_id=e("META_APP_ID", ""),
             demo_mode=_bool(e("DEMO_MODE"), False),
             meta_app_secret=e("META_APP_SECRET", ""),
+            meta_config_id=e("META_CONFIG_ID", ""),
             meta_verify_token=e("META_VERIFY_TOKEN", ""),
             meta_graph_version=e("META_GRAPH_VERSION", "v21.0"),
             twilio_account_sid=e("TWILIO_ACCOUNT_SID", ""),
